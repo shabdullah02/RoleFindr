@@ -1,9 +1,9 @@
-import os
+# backend/jobs/sources/linkedin.py
 import re
 from datetime import UTC, datetime, time
 
-from django.conf import settings
 import pandas as pd
+from django.conf import settings
 
 from .base import NormalizedJob
 

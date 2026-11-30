@@ -31,10 +31,17 @@ def test_missing_results_never_close_jobs():
     ingest_linkedin("python", scrape=fake([{**ROW, "job_url": ROW["job_url"].replace("69", "70")}]))
     assert Job.objects.filter(status="open").count() == 2
 
-def test_empty_result_raises_instead_of_silently_succeeding():
+@pytest.mark.django_db
+def test_empty_result_returns_empty_and_does_not_block():
+    res = ingest_linkedin("python", scrape=fake([]))
+    assert res == {"created": 0, "updated": 0}
+
+
+@pytest.mark.django_db
+def test_none_result_raises_blocked():
     from jobs.sources.linkedin import LinkedInBlocked
     with pytest.raises(LinkedInBlocked):
-        ingest_linkedin("python", scrape=fake([]))
+        ingest_linkedin("python", scrape=lambda **kw: None)
 
 
 @pytest.mark.django_db

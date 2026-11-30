@@ -1,3 +1,4 @@
+# backend/jobs/services/descriptions.py
 from django.utils import timezone
 
 from jobs.models import Job, Profile
@@ -21,8 +22,9 @@ def fill_descriptions(profile: Profile, fetch=fetch_description, limit: int | No
     for job in pending_jobs(profile):
         if done + empty >= allowed:
             break
+        if not budget.consume("description"):
+            break
         text = fetch(job.url)  # raises LinkedInBlocked on 429: caller stops the run
-        budget.record("description")
         job.description_fetched_at = timezone.now()
         if text:
             job.description = text

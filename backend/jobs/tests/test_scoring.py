@@ -145,12 +145,17 @@ def test_scoring_cache():
     assert len(results1) == 1
 
     # Second run: should NOT call Gemini (cache hit)
+    # Also verify that cache hits promote to Application(inbox) when llm_score >= threshold
+    Application.objects.filter(user=user, job=job).delete()
+    assert not Application.objects.filter(user=user, job=job).exists()
+
     models_mock2 = FakeGenAIModels()
     client2 = FakeClient(models_mock2)
     results2 = _run_scoring(user, [job], client=client2)
     assert models_mock2.generate_calls == 0
     assert len(results2) == 1
     assert results2[0]["llm_score"] == results1[0]["llm_score"]
+    assert Application.objects.filter(user=user, job=job, status="inbox").exists()
 
 
 @pytest.mark.django_db(transaction=True)

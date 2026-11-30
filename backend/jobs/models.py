@@ -110,12 +110,14 @@ class Application(models.Model):
         INBOX = "inbox"
         APPROVED = "approved"
         READY = "ready"
+        SUBMITTED_PENDING_CONFIRM = "submitted_pending_confirm"
         APPLIED = "applied"
-        FAILED = "failed"
         INTERVIEW = "interview"
         OFFER = "offer"
-        DISMISSED = "dismissed"
         REJECTED = "rejected"
+        WITHDRAWN = "withdrawn"
+        FAILED = "failed"
+        DISMISSED = "dismissed"
 
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -128,7 +130,7 @@ class Application(models.Model):
         related_name="applications",
     )
     status = models.CharField(
-        max_length=16,
+        max_length=32,
         choices=Status.choices,
         default=Status.INBOX,
     )
@@ -177,8 +179,8 @@ class ApplicationEvent(models.Model):
         max_length=32,
         choices=EventType.choices,
     )
-    from_status = models.CharField(max_length=16, blank=True)
-    to_status = models.CharField(max_length=16, blank=True)
+    from_status = models.CharField(max_length=32, blank=True)
+    to_status = models.CharField(max_length=32, blank=True)
     metadata = models.JSONField(default=dict, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -193,3 +195,16 @@ class ApplicationEvent(models.Model):
 class ScrapeLog(models.Model):
     kind = models.CharField(max_length=20)  # search | description
     at = models.DateTimeField(auto_now_add=True)
+
+
+class BudgetLock(models.Model):
+    day = models.DateField()
+    kind = models.CharField(max_length=20)
+
+    class Meta:
+        constraints = [  # noqa: RUF012
+            models.UniqueConstraint(
+                fields=["day", "kind"],
+                name="uniq_budgetlock_day_kind",
+            )
+        ]
