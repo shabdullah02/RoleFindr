@@ -151,6 +151,15 @@ Application status flow:
 6. Rate limiting, retries with backoff, per-source error counters. A failing
    source must never block other sources.
 
+User-pasted job pages use `POST /api/jobs/import-url`. The importer accepts
+HTTP or HTTPS on the scheme's standard port, resolves and rejects non-public
+addresses, connects to the validated IP, and repeats those checks for every
+redirect. TLS still verifies the original hostname. Fetches are limited to
+2 MB, 30 seconds, and five redirects; the per-user endpoint limit is 10/hour.
+LinkedIn page fetches reserve one global description-budget unit before the
+request. Parsed job fields are plain text, deduplicated before scoring, and
+never treated as executable HTML.
+
 ### 6.3 Scoring (two stages, controls LLM cost)
 1. Hard filters: location, remote, title keywords, salary if present, blocklist.
 2. Embedding shortlist: cosine similarity between resume and JD in pgvector;
@@ -174,6 +183,11 @@ User approves or rejects in the inbox. Approve moves the application to
    Flags are shown to the user. A failed check blocks "ready".
 4. Render PDF. Save TailoredResume. Status becomes "ready".
 5. Optional cover letter under the same claims rule.
+
+Current implementation stops after tailoring and claims verification. It saves
+TailoredResume with an empty `pdf_path`; Application remains `approved` even
+when the claims check passes. PDF rendering and the transition to `ready` are
+deferred.
 
 ### 6.6 Apply (human submits)
 1. Apply page shows: job summary, tailored PDF, cover letter, suggested answers

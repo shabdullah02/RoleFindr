@@ -58,10 +58,30 @@ def test_upload_rejects_wrong_content():
 
 
 @pytest.mark.django_db
-def test_upload_hourly_cap(monkeypatch):
+def test_upload_rejects_files_over_size_limit():
+    client = client_for(make_user("large@example.com"))
+
+    response = client.post(
+        "/api/resume/upload",
+        {
+            "file": SimpleUploadedFile(
+                "cv.pdf",
+                b"%PDF" + b"x" * views.MAX_BYTES,
+            ),
+        },
+        format="multipart",
+    )
+
+    assert response.status_code == 413
+    assert ResumeUpload.objects.count() == 0
+
+
+@pytest.mark.django_db
+def test_upload_hourly_cap(monkeypatch, settings):
     monkeypatch.setattr(views.parse_resume_task, "delay", lambda i: None)
+    settings.RESUME_MAX_UPLOADS_PER_HOUR = 5
     u = make_user("a@example.com")
-    for _ in range(views.MAX_UPLOADS_PER_HOUR):
+    for _ in range(settings.RESUME_MAX_UPLOADS_PER_HOUR):
         make_upload(u)
     r = client_for(u).post("/api/resume/upload", {"file": SimpleUploadedFile("cv.pdf", b"%PDF-1.4 x")}, format="multipart")
     assert r.status_code == 429
@@ -107,3 +127,81 @@ def test_other_users_cannot_read_an_upload():
     up = make_upload(make_user("a@example.com"))
     r = client_for(make_user("b@example.com")).get(f"/api/resume/upload/{up.id}")
     assert r.status_code == 404
+
+
+@pytest.mark.django_db
+def test_other_users_cannot_attach_upload_to_master():
+    upload = make_upload(make_user("a@example.com"))
+    upload.status = ResumeUpload.Status.PARSED
+    upload.save(update_fields=["status"])
+
+    response = client_for(make_user("b@example.com")).put(
+        "/api/resume/master",
+        {
+            "json_resume": {"basics": {"name": "Reviewed"}},
+            "upload_id": upload.pk,
+        },
+        format="json",
+    )
+
+    assert response.status_code == 404
+
+
+@pytest.mark.django_db
+def test_master_review_requires_successfully_parsed_upload():
+    user = make_user("a@example.com")
+    upload = make_upload(user)
+
+    response = client_for(user).put(
+        "/api/resume/master",
+        {
+            "json_resume": {"basics": {"name": "Reviewed"}},
+            "upload_id": upload.pk,
+        },
+        format="json",
+    )
+
+    assert response.status_code == 409
+
+
+@pytest.mark.django_db
+def test_resume_upload_file_has_no_public_url_or_route():
+    upload = make_upload(make_user("a@example.com"))
+
+    def public_url(file):
+        return file.url
+
+    with pytest.raises(NotImplementedError, match="public URLs"):
+        public_url(upload.file)
+
+    response = client_for(upload.user).get(f"/media/{upload.file.name}")
+    assert response.status_code == 404
+
+
+@pytest.mark.django_db
+def test_upload_response_does_not_expose_file_url(monkeypatch, django_capture_on_commit_callbacks):
+    monkeypatch.setattr(views.parse_resume_task, "delay", lambda upload_id: None)
+    client = client_for(make_user("a@example.com"))
+    with django_capture_on_commit_callbacks(execute=True):
+        response = client.post(
+            "/api/resume/upload",
+            {"file": SimpleUploadedFile("cv.pdf", b"%PDF-1.4 x")},
+            format="multipart",
+        )
+
+    assert response.status_code == 202
+    assert "url" not in response.data
+
+
+@pytest.mark.django_db
+def test_upload_requires_csrf_token():
+    client = APIClient(enforce_csrf_checks=True)
+    client.force_login(make_user("csrf@example.com"))
+
+    response = client.post(
+        "/api/resume/upload",
+        {"file": SimpleUploadedFile("cv.pdf", b"%PDF-1.4 x")},
+        format="multipart",
+    )
+
+    assert response.status_code == 403

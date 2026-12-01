@@ -19,6 +19,11 @@ def run_parse(upload_id, parser=None) -> ResumeUpload:
         if e.retryable:
             raise
         return upload
+    except OSError:
+        upload.status = ResumeUpload.Status.FAILED
+        upload.error = "uploaded resume file is unavailable"
+        upload.save(update_fields=["status", "error"])
+        return upload
     upload.status, upload.parsed_json = ResumeUpload.Status.PARSED, parsed.json_resume
     upload.save(update_fields=["status", "parsed_json"])
     return upload

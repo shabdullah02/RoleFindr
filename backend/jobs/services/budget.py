@@ -29,7 +29,7 @@ def consume(kind: str) -> bool:
 
     with transaction.atomic():
         lock, _ = BudgetLock.objects.get_or_create(day=today, kind=kind)
-        BudgetLock.objects.select_for_update().filter(pk=lock.pk).exists()
+        BudgetLock.objects.select_for_update().get(pk=lock.pk)
 
         used = ScrapeLog.objects.filter(kind=kind, at__date=today).count()
         if used >= limit:

@@ -1,8 +1,10 @@
 # backend/jobs/tests/test_budget.py
 import pytest
+from django.contrib.auth import get_user_model
 
 from jobs.models import BudgetLock, ScrapeLog
 from jobs.services import budget
+from jobs.services.quota import QuotaExceeded, consume, remaining
 
 
 @pytest.mark.django_db
@@ -39,3 +41,34 @@ def test_sequential_calls_at_limit_one(settings):
     assert res1 is True
     assert res2 is False
     assert BudgetLock.objects.count() == 1
+
+
+@pytest.mark.django_db
+def test_per_user_embedding_limit_is_atomic(settings):
+    settings.DAILY_EMBEDDING_LIMIT = 2
+    user = get_user_model().objects.create_user(
+        email="quota@example.com",
+        password="test-pass-123",
+    )
+
+    assert consume(user, "embedding") is True
+    assert consume(user, "embedding") is True
+    with pytest.raises(QuotaExceeded) as exc:
+        consume(user, "embedding")
+    assert exc.value.kind == "embedding"
+    assert exc.value.limit == 2
+    assert remaining(user, "embedding") == 0
+
+
+@pytest.mark.django_db
+def test_tailoring_limit_is_configurable_and_independent(settings):
+    settings.DAILY_TAILORING_LIMIT = 1
+    settings.DAILY_LLM_SCORE_LIMIT = 20
+    user = get_user_model().objects.create_user(
+        email="tailoring@example.com",
+        password="test-pass-123",
+    )
+
+    assert consume(user, "tailoring") is True
+    assert remaining(user, "tailoring") == 0
+    assert remaining(user, "llm_score") == 20

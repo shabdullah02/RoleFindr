@@ -17,7 +17,7 @@ class Migration(migrations.Migration):
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
                 ('name', models.CharField(max_length=200)),
-                ('ats_type', models.CharField(choices=[('greenhouse', 'Greenhouse'), ('lever', 'Lever'), ('ashby', 'Ashby'), ('workable', 'Workable')], max_length=16)),
+                ('ats_type', models.CharField(choices=[('greenhouse', 'Greenhouse'), ('ashby', 'Ashby'), ('workable', 'Workable')], max_length=16)),
                 ('slug', models.CharField(max_length=200)),
                 ('active', models.BooleanField(default=True)),
             ],

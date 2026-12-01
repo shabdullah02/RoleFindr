@@ -16,6 +16,7 @@ from django.db import IntegrityError
 from django.utils import timezone
 
 from jobs.models import Application, Job, JobMatch
+from jobs.services.quota import QuotaExceeded, consume
 
 logger = logging.getLogger(__name__)
 
@@ -74,9 +75,17 @@ class ScoringResult:
     rationale: str
 
 
-def embed_text(text: str, *, client=None, task_type="RETRIEVAL_DOCUMENT") -> list[float]:
+def embed_text(
+    text: str,
+    *,
+    client=None,
+    task_type="RETRIEVAL_DOCUMENT",
+    user=None,
+) -> list[float]:
     """Get a Gemini embedding vector for a text string."""
     client = client or _get_genai_client()
+    if user is not None:
+        consume(user, "embedding")
     result = client.models.embed_content(
         model=EMBED_MODEL,
         contents=text,
@@ -85,7 +94,7 @@ def embed_text(text: str, *, client=None, task_type="RETRIEVAL_DOCUMENT") -> lis
     return result.embeddings[0].values
 
 
-def embed_resume_text(json_resume: dict, *, client=None) -> list[float]:
+def embed_resume_text(json_resume: dict, *, client=None, user=None) -> list[float]:
     """Build a text representation of the JSON Resume and embed it."""
     parts = []
     basics = json_resume.get("basics", {})
@@ -106,13 +115,23 @@ def embed_resume_text(json_resume: dict, *, client=None) -> list[float]:
     text = "\n".join(p for p in parts if p.strip())
     if not text:
         text = json.dumps(json_resume)[:2000]
-    return embed_text(text, client=client, task_type="RETRIEVAL_DOCUMENT")
+    return embed_text(
+        text,
+        client=client,
+        task_type="RETRIEVAL_DOCUMENT",
+        user=user,
+    )
 
 
-def embed_job_text(job: Job, *, client=None) -> list[float]:
+def embed_job_text(job: Job, *, client=None, user=None) -> list[float]:
     """Embed a job's description + title."""
     text = f"{job.title}\n{job.company_name}\n{job.location}\n\n{job.description}"
-    return embed_text(text, client=client, task_type="RETRIEVAL_DOCUMENT")
+    return embed_text(
+        text,
+        client=client,
+        task_type="RETRIEVAL_DOCUMENT",
+        user=user,
+    )
 
 
 def _parse_gemini_json(raw: str) -> dict:
@@ -134,6 +153,7 @@ def score_job_with_llm(
     *,
     client=None,
     model: str | None = None,
+    user=None,
 ) -> ScoringResult:
     """Call Gemini with the rubric prompt. Returns parsed scoring result."""
     client = client or _get_genai_client()
@@ -147,6 +167,8 @@ def score_job_with_llm(
         job_description=(job.description or "")[:6000],
     )
 
+    if user is not None:
+        consume(user, "llm_score")
     response = client.models.generate_content(
         model=model,
         contents=prompt,
@@ -213,6 +235,8 @@ def score_jobs_for_user(
     threshold: int | None = None,
     client=None,
     require_description: bool = True,
+    profile=None,
+    job_ids=None,
 ) -> list[dict[str, Any]]:
     """
     Full scoring pipeline for a user.
@@ -227,9 +251,9 @@ def score_jobs_for_user(
     from jobs.models import Profile
     from resumes.models import MasterResume
 
-    try:
-        profile = Profile.objects.get(user=user)
-    except Profile.DoesNotExist:
+    if profile is None:
+        profile = Profile.objects.filter(user=user).first()
+    if profile is None:
         profile = Profile(user=user)
 
     if threshold is None:
@@ -237,6 +261,8 @@ def score_jobs_for_user(
 
     # 2. Find open jobs that pass hard filters
     open_jobs = Job.objects.filter(status=Job.Status.OPEN)
+    if job_ids is not None:
+        open_jobs = open_jobs.filter(id__in=job_ids)
     if require_description:
         open_jobs = open_jobs.exclude(description="")
     candidate_ids = []
@@ -254,9 +280,11 @@ def score_jobs_for_user(
     jobs_without_embedding = Job.objects.filter(id__in=candidate_ids, embedding__isnull=True)
     for job in jobs_without_embedding.iterator():
         try:
-            vec = embed_job_text(job, client=client)
+            vec = embed_job_text(job, client=client, user=user)
             Job.objects.filter(id=job.id).update(embedding=vec)
             logger.info("score_jobs: embedded job_id=%d", job.id)
+        except QuotaExceeded:
+            raise
         except Exception:
             logger.exception("score_jobs: failed to embed job_id=%d", job.id)
 
@@ -265,7 +293,7 @@ def score_jobs_for_user(
     if master and master.embedding is not None:
         resume_vec = list(master.embedding)
     else:
-        resume_vec = embed_resume_text(json_resume, client=client)
+        resume_vec = embed_resume_text(json_resume, client=client, user=user)
         if master:
             MasterResume.objects.filter(pk=master.pk).update(embedding=resume_vec)
 
@@ -311,7 +339,12 @@ def score_jobs_for_user(
         scoring = None
         for attempt in range(2):
             try:
-                scoring = score_job_with_llm(json_resume, job, client=client)
+                scoring = score_job_with_llm(
+                    json_resume,
+                    job,
+                    client=client,
+                    user=user,
+                )
                 gemini_calls += 1
                 break
             except (json.JSONDecodeError, KeyError, ValueError, TypeError) as e:
@@ -320,6 +353,8 @@ def score_jobs_for_user(
                     logger.warning("score_jobs: bad JSON from Gemini for job_id=%d, retrying: %s", job_id, e)
                 else:
                     logger.error("score_jobs: failed to parse Gemini response for job_id=%d after retry", job_id)
+            except QuotaExceeded:
+                raise
             except Exception as e:  # noqa: BLE001
                 gemini_calls += 1
                 logger.error("score_jobs: Gemini call failed for job_id=%d: %s", job_id, e)

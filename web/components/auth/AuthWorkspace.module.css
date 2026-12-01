@@ -1,0 +1,231 @@
+.workspace {
+  width: min(100%, 36rem);
+  margin: 0;
+  color: var(--ink);
+  text-align: left;
+}
+
+.authPanel,
+.accountPanel {
+  --card-padding: 1.25rem;
+  --card-border-width: 1px;
+  --card-gap: calc(var(--card-padding) + var(--card-border-width));
+  padding: var(--card-padding);
+  border: var(--card-border-width) solid var(--ink);
+  border-radius: calc(var(--radius-inner) + var(--card-gap));
+  background: var(--bg);
+}
+
+.tabs {
+  display: flex;
+  gap: 1.25rem;
+  margin-bottom: 1.125rem;
+  border-bottom: 1px solid var(--ink);
+}
+
+.tab {
+  margin-bottom: -1px;
+  padding: 0 0 0.75rem;
+  border: 0;
+  border-bottom: 2px solid var(--bg);
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+  font: inherit;
+}
+
+.tab[aria-pressed="true"] {
+  border-bottom-color: var(--ink);
+  color: var(--ink);
+}
+
+.tab:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.form,
+.uploadForm,
+.reviewForm {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.label {
+  color: var(--ink);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.input,
+.fileInput,
+.editor {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--ink);
+  border-radius: var(--radius-md);
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+}
+
+.input {
+  min-height: 2.75rem;
+  padding: 0.65rem 0.75rem;
+}
+
+.input::placeholder,
+.editor::placeholder {
+  color: var(--ink);
+}
+
+.fileInput {
+  padding: 0.65rem;
+  border-radius: calc(var(--radius-inner) + 0.65rem + 1px);
+}
+
+.editor {
+  min-height: 16rem;
+  padding: 0.75rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.fileInput::file-selector-button {
+  margin-inline-end: 0.65rem;
+  padding: 0.35rem 0.65rem;
+  border: 1px solid var(--ink);
+  border-radius: var(--radius-pill);
+  background: var(--bg);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.fileInput::file-selector-button:hover {
+  background: var(--ink);
+  color: var(--bg);
+}
+
+.fileInput:disabled::file-selector-button {
+  border-style: dashed;
+  cursor: not-allowed;
+}
+
+.primaryButton,
+.secondaryButton {
+  min-height: 2.75rem;
+  padding: 0.65rem 1rem;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  font: inherit;
+  font-weight: 600;
+}
+
+.primaryButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--ink);
+  background: var(--ink);
+  color: var(--bg);
+  text-decoration: none;
+}
+
+.primaryButton:hover:not(:disabled) {
+  background: var(--bg);
+  color: var(--ink);
+}
+
+.secondaryButton {
+  min-height: 2.25rem;
+  padding: 0.4rem 0.75rem;
+  border: 1px solid var(--ink);
+  background: transparent;
+  color: var(--ink);
+}
+
+.secondaryButton:hover:not(:disabled) {
+  background: var(--ink);
+  color: var(--bg);
+}
+
+.input:focus-visible,
+.fileInput:focus-visible,
+.editor:focus-visible,
+.tab:focus-visible,
+.secondaryButton:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.primaryButton:focus-visible {
+  outline: 2px solid var(--bg);
+  outline-offset: 2px;
+}
+
+.primaryButton:hover:focus-visible {
+  outline-color: var(--ink);
+}
+
+.secondaryButton:hover:focus-visible {
+  outline-color: var(--bg);
+}
+
+.primaryButton:disabled,
+.secondaryButton:disabled,
+.input:disabled,
+.fileInput:disabled,
+.editor:disabled {
+  border-style: dashed;
+  cursor: not-allowed;
+}
+
+.accountHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+.accountIdentity,
+.status,
+.error {
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+.status {
+  color: var(--ink);
+}
+
+.error {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+  color: var(--ink);
+}
+
+.errorIcon {
+  width: 1em;
+  height: 1em;
+  flex: none;
+  margin-top: 0.2em;
+}
+
+@media (max-width: 40rem) {
+  .authPanel,
+  .accountPanel {
+    --card-padding: 1rem;
+    padding: var(--card-padding);
+  }
+
+  .accountHeader {
+    align-items: flex-start;
+  }
+}

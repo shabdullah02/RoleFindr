@@ -7,13 +7,12 @@ from pgvector.django import VectorField
 class Company(models.Model):
     class Ats(models.TextChoices):
         GREENHOUSE = "greenhouse"
-        LEVER = "lever"
         ASHBY = "ashby"
         WORKABLE = "workable"
 
     name = models.CharField(max_length=200)
     ats_type = models.CharField(max_length=16, choices=Ats.choices)
-    slug = models.CharField(max_length=200)  # Lever slugs are case-sensitive; keep as given
+    slug = models.CharField(max_length=200)
     active = models.BooleanField(default=True)
 
     class Meta:
@@ -134,7 +133,11 @@ class Application(models.Model):
         choices=Status.choices,
         default=Status.INBOX,
     )
+    resume_version = models.PositiveIntegerField(null=True, blank=True)
+    cover_letter = models.TextField(blank=True)
     notes = models.TextField(blank=True)
+    approved_at = models.DateTimeField(null=True, blank=True)
+    ready_at = models.DateTimeField(null=True, blank=True)
     applied_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -206,5 +209,61 @@ class BudgetLock(models.Model):
             models.UniqueConstraint(
                 fields=["day", "kind"],
                 name="uniq_budgetlock_day_kind",
+            )
+        ]
+
+
+class JobSearch(models.Model):
+    class Status(models.TextChoices):
+        PENDING = "pending"
+        RUNNING = "running"
+        COMPLETED = "completed"
+        FAILED = "failed"
+
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="job_searches",
+    )
+    normalized_params = models.JSONField()
+    status = models.CharField(
+        max_length=10,
+        choices=Status.choices,
+        default=Status.PENDING,
+    )
+    result_job_ids = models.JSONField(default=list, blank=True)
+    error = models.CharField(max_length=300, blank=True)
+    uses_budget = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        indexes = [  # noqa: RUF012
+            models.Index(
+                fields=["owner", "created_at"],
+                name="jobs_jobsea_owner_i_2a4c92_idx",
+            ),
+        ]
+
+
+class PerUserDailyQuota(models.Model):
+    class Kind(models.TextChoices):
+        EMBEDDING = "embedding"
+        LLM_SCORE = "llm_score"
+        TAILORING = "tailoring"
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="daily_quotas",
+    )
+    day = models.DateField()
+    kind = models.CharField(max_length=20, choices=Kind.choices)
+    used = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        constraints = [  # noqa: RUF012
+            models.UniqueConstraint(
+                fields=["user", "day", "kind"],
+                name="uniq_user_quota_day_kind",
             )
         ]

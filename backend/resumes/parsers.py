@@ -45,16 +45,21 @@ class ResumeIQParser:
         try:
             r = self._post(f"{self.base_url}/parse", headers={"X-API-Key": self.api_key},
                            files={"file": (filename, content)}, timeout=self.timeout)
-        except requests.RequestException as e:
+        except requests.Timeout as e:
             raise ResumeParseError(f"ResumeIQ unreachable: {type(e).__name__}", retryable=True) from e
+        except requests.RequestException as e:
+            raise ResumeParseError(f"ResumeIQ unreachable: {type(e).__name__}") from e
         if r.status_code != 200:
-            raise ResumeParseError(f"ResumeIQ returned HTTP {r.status_code}",
-                                   retryable=r.status_code >= 500 or r.status_code == 429)
+            retryable = r.status_code == 429 or 500 <= r.status_code <= 599
+            raise ResumeParseError(
+                f"ResumeIQ returned HTTP {r.status_code}",
+                retryable=retryable,
+            )
         try:
             data = r.json()
             jr, text = data["json_resume"], data["extracted_text"]
         except (ValueError, KeyError, TypeError) as e:
             raise ResumeParseError("ResumeIQ response had an unexpected shape") from e
-        if not isinstance(jr, dict):
-            raise ResumeParseError("json_resume is not an object")
+        if not isinstance(jr, dict) or not isinstance(text, str):
+            raise ResumeParseError("ResumeIQ response had an unexpected shape")
         return ParsedResume(text=text, json_resume=normalize(jr))

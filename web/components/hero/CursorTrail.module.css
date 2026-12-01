@@ -1,0 +1,21 @@
+.cursor,
+.trailBall {
+  position: fixed;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  border-radius: 50%;
+  background: var(--color-accent);
+  will-change: transform;
+}
+
+.cursor {
+  z-index: 9999;
+  width: 14px;
+  height: 14px;
+}
+
+.trailBall {
+  z-index: 9998;
+  will-change: transform, opacity;
+}
