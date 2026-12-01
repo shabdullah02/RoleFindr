@@ -45,7 +45,10 @@ TEMPLATES = [{
 DATABASES = {"default": env.db("DATABASE_URL")}
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 STATIC_URL = "static/"
-CORS_ALLOWED_ORIGINS = ["http://localhost:3000"]  # platform origin only; tighten per env
+CORS_ALLOWED_ORIGINS = env.list(
+    "CORS_ALLOWED_ORIGINS",
+    default=["http://localhost:3000"],
+)
 
 CELERY_BROKER_URL = env("REDIS_URL")
 CELERY_TASK_ALWAYS_EAGER = env.bool("CELERY_EAGER", default=False)
@@ -60,6 +63,7 @@ SCORING_THRESHOLD = env.int("SCORING_THRESHOLD", default=70)
 # --- ResumeIQ ---
 RESUMEIQ_URL = env("RESUMEIQ_URL", default="")
 RESUMEIQ_API_KEY = env("RESUMEIQ_API_KEY", default="")  # no trailing comma
+RESUME_MAX_UPLOADS_PER_HOUR = env.int("RESUME_MAX_UPLOADS_PER_HOUR", default=5)
 
 # --- Cache and budgets (ADR 0003) ---
 CACHES = {"default": {"BACKEND": "django.core.cache.backends.redis.RedisCache", "LOCATION": env("REDIS_URL")}}
@@ -67,11 +71,25 @@ LINKEDIN_MAX_SEARCHES_PER_DAY = env.int("LINKEDIN_MAX_SEARCHES_PER_DAY", default
 LINKEDIN_MAX_DESCRIPTIONS_PER_DAY = env.int("LINKEDIN_MAX_DESCRIPTIONS_PER_DAY", default=40)
 JOB_SEARCH_MAX_PER_USER_PER_DAY = env.int("JOB_SEARCH_MAX_PER_USER_PER_DAY", default=1)
 JOB_SEARCH_CACHE_SECONDS = 6 * 60 * 60
+JOB_IMPORT_MAX_BYTES = env.int("JOB_IMPORT_MAX_BYTES", default=1_000_000)
+JOB_IMPORT_TIMEOUT_SECONDS = env.int("JOB_IMPORT_TIMEOUT_SECONDS", default=10)
+JOB_IMPORT_MAX_REDIRECTS = env.int("JOB_IMPORT_MAX_REDIRECTS", default=3)
+DAILY_EMBEDDING_LIMIT = env.int("DAILY_EMBEDDING_LIMIT", default=200)
+DAILY_LLM_SCORE_LIMIT = env.int("DAILY_LLM_SCORE_LIMIT", default=20)
+DAILY_TAILORING_LIMIT = env.int("DAILY_TAILORING_LIMIT", default=5)
 LINKEDIN_PROXIES = [p for p in env.list("LINKEDIN_PROXIES", default=[]) if p]
+REST_FRAMEWORK = {
+    "DEFAULT_THROTTLE_RATES": {
+        "job_import": "10/hour",
+    },
+}
 
 # --- Session auth from the Next.js origin (ADR 0003 item 1) ---
 CORS_ALLOW_CREDENTIALS = True
-CSRF_TRUSTED_ORIGINS = ["http://localhost:3000"]
+CSRF_TRUSTED_ORIGINS = env.list(
+    "CSRF_TRUSTED_ORIGINS",
+    default=["http://localhost:3000"],
+)
 SESSION_COOKIE_SAMESITE = "Lax"
 
 # --- allauth headless [VERIFY keys against the pinned version] ---

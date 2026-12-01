@@ -1,8 +1,11 @@
 import os
 from datetime import timedelta
 
+from django.conf import settings
+from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.utils import timezone
+from rest_framework.authentication import SessionAuthentication
 from rest_framework.parsers import JSONParser, MultiPartParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -14,7 +17,6 @@ from resumes.services import save_master
 from resumes.tasks import parse_resume_task
 
 MAX_BYTES = 5 * 1024 * 1024  # matches ResumeIQ's limit
-MAX_UPLOADS_PER_HOUR = 5  # protects the Gemini quota
 
 
 def _valid_file(name: str, head: bytes) -> bool:
@@ -22,6 +24,7 @@ def _valid_file(name: str, head: bytes) -> bool:
 
 
 class UploadView(APIView):
+    authentication_classes = [SessionAuthentication]  # noqa: RUF012
     permission_classes = [IsAuthenticated]  # noqa: RUF012
     parser_classes = [MultiPartParser]  # noqa: RUF012
 
@@ -36,15 +39,27 @@ class UploadView(APIView):
         if not _valid_file(f.name.lower(), head):
             return Response({"detail": "upload a PDF or DOCX file"}, status=400)
         since = timezone.now() - timedelta(hours=1)
-        if ResumeUpload.objects.filter(user=request.user, created_at__gte=since).count() >= MAX_UPLOADS_PER_HOUR:
-            return Response({"detail": "upload limit reached, try again later"}, status=429)
-        upload = ResumeUpload.objects.create(user=request.user, file=f,
-                                             original_filename=os.path.basename(f.name)[:300])
-        transaction.on_commit(lambda: parse_resume_task.delay(upload.id))
+        with transaction.atomic():
+            get_user_model().objects.select_for_update().get(pk=request.user.pk)
+            if ResumeUpload.objects.filter(
+                user=request.user,
+                created_at__gte=since,
+            ).count() >= settings.RESUME_MAX_UPLOADS_PER_HOUR:
+                return Response(
+                    {"detail": "upload limit reached, try again later"},
+                    status=429,
+                )
+            upload = ResumeUpload.objects.create(
+                user=request.user,
+                file=f,
+                original_filename=os.path.basename(f.name)[:300],
+            )
+            transaction.on_commit(lambda: parse_resume_task.delay(upload.id))
         return Response({"id": upload.id, "status": upload.status}, status=202)
 
 
 class UploadDetailView(APIView):
+    authentication_classes = [SessionAuthentication]  # noqa: RUF012
     permission_classes = [IsAuthenticated]  # noqa: RUF012
 
     def get(self, request, pk):
@@ -58,6 +73,7 @@ class UploadDetailView(APIView):
 
 
 class MasterView(APIView):
+    authentication_classes = [SessionAuthentication]  # noqa: RUF012
     permission_classes = [IsAuthenticated]  # noqa: RUF012
     parser_classes = [JSONParser]  # noqa: RUF012
 
@@ -77,6 +93,11 @@ class MasterView(APIView):
             up = ResumeUpload.objects.filter(pk=upload_id, user=request.user).first()
             if not up:
                 return Response({"detail": "upload not found"}, status=404)
+            if up.status != ResumeUpload.Status.PARSED:
+                return Response(
+                    {"detail": "upload must be parsed before review can be saved"},
+                    status=409,
+                )
             source = up.original_filename
         m = save_master(request.user, normalize(jr), source_file=source)
         return Response({"version": m.version}, status=201)

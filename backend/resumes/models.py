@@ -2,6 +2,8 @@ from django.conf import settings
 from django.db import models
 from pgvector.django import VectorField
 
+from resumes.storage import PrivateResumeStorage
+
 
 class MasterResume(models.Model):
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="master_resumes")
@@ -20,6 +22,19 @@ class MasterResume(models.Model):
         ]
 
 
+class TailoredResume(models.Model):
+    application = models.OneToOneField(
+        "jobs.Application",
+        on_delete=models.CASCADE,
+        related_name="tailored_resume",
+    )
+    json_resume = models.JSONField()
+    pdf_path = models.CharField(max_length=500, blank=True)
+    claims_check = models.JSONField(default=dict, blank=True)
+    model = models.CharField(max_length=100)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
 class ResumeUpload(models.Model):
     """Draft parse result. MasterResume is created only after the user reviews and confirms."""
 
@@ -30,7 +45,10 @@ class ResumeUpload(models.Model):
         FAILED = "failed"
 
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="resume_uploads")
-    file = models.FileField(upload_to="resumes/")  # private storage; S3 later, never served publicly
+    file = models.FileField(
+        upload_to="resumes/",
+        storage=PrivateResumeStorage(),
+    )
     original_filename = models.CharField(max_length=300)
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING)
     error = models.CharField(max_length=300, blank=True)
