@@ -1,5 +1,11 @@
-import AuthPage from "@/components/auth/AuthPage";
+import LandingPage from "@/components/LandingPage";
+import AuthModalLauncher from "@/components/auth/AuthModalLauncher";
 
 export default function SignupPage() {
-  return <AuthPage authOnly initialMode="signup" title="Get started" />;
+  return (
+    <>
+      <LandingPage />
+      <AuthModalLauncher mode="signup" />
+    </>
+  );
 }

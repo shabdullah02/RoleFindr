@@ -2,7 +2,6 @@
 from django.utils import timezone
 
 from jobs.models import Job, Profile
-from jobs.services import budget
 from jobs.services.filters import check_job
 from jobs.sources.linkedin_detail import fetch_description
 
@@ -28,14 +27,9 @@ def fill_descriptions(
     limit: int | None = None,
     job_ids=None,
 ) -> dict:
-    allowed = budget.remaining("description")
-    if limit is not None:
-        allowed = min(allowed, limit)
     done = empty = 0
     for job in pending_jobs(profile, job_ids):
-        if done + empty >= allowed:
-            break
-        if not budget.consume("description"):
+        if limit is not None and done + empty >= limit:
             break
         text = fetch(job.url)  # raises LinkedInBlocked on 429: caller stops the run
         job.description_fetched_at = timezone.now()
@@ -45,4 +39,4 @@ def fill_descriptions(
         else:
             empty += 1  # fetched but empty: timestamp stops endless retries
         job.save(update_fields=["description", "description_fetched_at"])
-    return {"filled": done, "empty": empty, "budget_left": budget.remaining("description")}
+    return {"filled": done, "empty": empty}

@@ -6,7 +6,7 @@ from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from rest_framework.test import APIClient
 
-from jobs.models import JobSearch, ScrapeLog
+from jobs.models import JobSearch
 from jobs.services.search import SearchRejected, run_search, start_search
 from jobs.sources.base import NormalizedJob
 from jobs.sources.linkedin import LinkedInBlocked
@@ -21,10 +21,7 @@ def _config(settings):
     settings.CACHES = {
         "default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}
     }
-    settings.JOB_SEARCH_MAX_PER_USER_PER_DAY = 1
     settings.JOB_SEARCH_CACHE_SECONDS = 600
-    settings.LINKEDIN_MAX_SEARCHES_PER_DAY = 3
-    settings.LINKEDIN_MAX_DESCRIPTIONS_PER_DAY = 40
     cache.clear()
 
 
@@ -88,7 +85,7 @@ def test_run_completes_and_scores_only_this_search():
     assert scored == [search.result_job_ids]
 
 
-def test_cache_hit_spends_no_budget_and_no_user_limit():
+def test_cache_hit_reuses_search_results():
     source = FakeSource()
     first = make_user("a@x.com")
     second = make_user("b@x.com")
@@ -96,36 +93,39 @@ def test_cache_hit_spends_no_budget_and_no_user_limit():
     hit = run(start_search(second, BODY), source)
     again = run(start_search(first, BODY), source)
     assert source.calls == 1
-    assert ScrapeLog.objects.filter(kind="search").count() == 1
-    assert hit.uses_budget is False
+    assert hit.result_job_ids == again.result_job_ids
     assert again.status == JobSearch.Status.COMPLETED
 
 
-def test_cache_hit_spends_no_description_budget():
+def test_cached_search_can_fetch_descriptions():
     source = FakeSource()
-    run(
+    first = run(
         start_search(make_user("a@x.com"), {**BODY, "titles": ["designer"]}),
         source,
     )
-    hit = run(start_search(make_user("b@x.com"), BODY), source)
+    calls = []
+    hit_search = start_search(make_user("b@x.com"), BODY)
+    run_search(
+        hit_search.id,
+        source=source,
+        fetch=lambda url: calls.append(url) or "Python and Django",
+        scorer=lambda *args, **kwargs: None,
+    )
+    hit_search.refresh_from_db()
+    hit = hit_search
     assert hit.status == JobSearch.Status.COMPLETED
-    assert hit.result_job_ids == []
-    assert ScrapeLog.objects.filter(kind="description").count() == 0
+    assert first.result_job_ids == []
+    assert len(hit.result_job_ids) == 1
+    assert len(calls) == 1
 
 
-def test_user_limit():
+def test_searches_are_not_limited_per_user():
     user = make_user("a@x.com")
-    start_search(user, BODY)
-    with pytest.raises(SearchRejected) as exc:
-        start_search(user, {**BODY, "query": "react developer"})
-    assert exc.value.status_code == 429
-
-
-def test_global_limit(settings):
-    settings.LINKEDIN_MAX_SEARCHES_PER_DAY = 0
-    with pytest.raises(SearchRejected) as exc:
-        start_search(make_user("a@x.com"), BODY)
-    assert exc.value.status_code == 429
+    searches = [
+        start_search(user, {**BODY, "query": f"developer {index}"})
+        for index in range(5)
+    ]
+    assert len(searches) == 5
 
 
 def test_resume_required():
@@ -146,7 +146,6 @@ def test_block_fails_the_run_with_a_message():
     search = run(start_search(make_user("a@x.com"), BODY), Blocked())
     assert search.status == JobSearch.Status.FAILED
     assert "blocked" in search.error.lower()
-    assert search.uses_budget is True
 
 
 def test_redelivered_task_does_nothing():
@@ -182,22 +181,3 @@ def test_other_user_gets_404():
     client = APIClient()
     client.force_authenticate(make_user("b@x.com"))
     assert client.get(f"/api/jobs/search/{search.id}").status_code == 404
-
-
-def test_embedding_limit_sets_clear_job_search_error(settings, monkeypatch):
-    settings.DAILY_EMBEDDING_LIMIT = 0
-    monkeypatch.setattr(
-        "jobs.services.scoring._get_genai_client",
-        lambda: object(),
-    )
-    search = start_search(make_user("quota@x.com"), BODY)
-
-    run_search(
-        search.id,
-        source=FakeSource(),
-        fetch=lambda url: "Python and Django",
-    )
-
-    search.refresh_from_db()
-    assert search.status == JobSearch.Status.FAILED
-    assert "daily embedding limit reached (0)" == search.error

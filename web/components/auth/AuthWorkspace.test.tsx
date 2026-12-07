@@ -1,9 +1,14 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import AuthWorkspace from "./AuthWorkspace";
+import { AuthModalProvider } from "./AuthModalContext";
+import { AuthSessionProvider } from "./AuthSessionProvider";
 
-const fetchMock = vi.fn<typeof fetch>();
+const fetchMock = vi.fn<
+  [input: RequestInfo | URL, init?: RequestInit],
+  Promise<Response>
+>();
 
 function response(status: number, body: unknown): Response {
   return {
@@ -19,6 +24,16 @@ function authenticated(email = "candidate@example.com") {
     meta: { is_authenticated: true },
     data: { user: { email } },
   };
+}
+
+function renderWorkspace() {
+  return render(
+    <AuthSessionProvider>
+      <AuthModalProvider>
+        <AuthWorkspace />
+      </AuthModalProvider>
+    </AuthSessionProvider>,
+  );
 }
 
 beforeEach(() => {
@@ -44,17 +59,19 @@ describe("AuthWorkspace", () => {
           meta: { is_authenticated: false },
         }),
       )
-      .mockResolvedValueOnce(response(200, authenticated()));
+      .mockResolvedValueOnce(response(200, authenticated()))
+      .mockResolvedValueOnce(response(404, { detail: "no master resume yet" }));
 
-    render(<AuthWorkspace />);
+    renderWorkspace();
     await screen.findByLabelText("Email");
+    fireEvent.click(screen.getByRole("button", { name: "Sign up now" }));
     fireEvent.change(screen.getByLabelText("Email"), {
       target: { value: "candidate@example.com" },
     });
     fireEvent.change(screen.getByLabelText("Password"), {
       target: { value: "a-secure-password" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Create account" }));
+    fireEvent.click(screen.getByRole("button", { name: "SIGN UP" }));
 
     await screen.findByText("Signed in as candidate@example.com");
     expect(fetchMock.mock.calls[1]?.[0]).toBe(
@@ -81,23 +98,19 @@ describe("AuthWorkspace", () => {
       )
       .mockResolvedValueOnce(response(200, authenticated()))
       .mockResolvedValueOnce(
-        response(401, {
-          status: 401,
-          data: { flows: [{ id: "login" }, { id: "signup" }] },
-          meta: { is_authenticated: false },
-        }),
-      );
+        response(404, { detail: "no master resume yet" }),
+      )
+      .mockResolvedValueOnce(response(401, { detail: "not signed in" }));
 
-    render(<AuthWorkspace />);
+    renderWorkspace();
     await screen.findByLabelText("Email");
-    fireEvent.click(screen.getAllByRole("button", { name: "Log in" })[0]!);
     fireEvent.change(screen.getByLabelText("Email"), {
       target: { value: "candidate@example.com" },
     });
     fireEvent.change(screen.getByLabelText("Password"), {
       target: { value: "a-secure-password" },
     });
-    fireEvent.click(screen.getAllByRole("button", { name: "Log in" })[1]!);
+    fireEvent.click(screen.getByRole("button", { name: "SIGN IN" }));
 
     await screen.findByText("Signed in as candidate@example.com");
     expect(fetchMock.mock.calls[1]?.[0]).toBe(
@@ -105,28 +118,36 @@ describe("AuthWorkspace", () => {
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Log out" }));
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
-    expect(fetchMock.mock.calls[2]?.[0]).toBe(
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(4));
+    expect(fetchMock.mock.calls[3]?.[0]).toBe(
       "http://localhost:8000/api/auth/browser/v1/auth/session",
     );
-    expect(fetchMock.mock.calls[2]?.[1]?.method).toBe("DELETE");
+    expect(fetchMock.mock.calls[3]?.[1]?.method).toBe("DELETE");
   });
 
-  it("uploads, polls, displays a plain-text JSON review, and saves it", async () => {
+  it("uploads, polls, reviews structured resume fields, and saves them", async () => {
     fetchMock
       .mockResolvedValueOnce(response(200, authenticated()))
+      .mockResolvedValueOnce(response(404, { detail: "no master resume yet" }))
       .mockResolvedValueOnce(response(202, { id: 12, status: "pending" }))
       .mockResolvedValueOnce(
         response(200, {
           id: 12,
           status: "parsed",
-          parsed_json: { basics: { name: "A Candidate" }, work: [] },
+          parsed_json: {
+            basics: { name: "A Candidate" },
+            work: [],
+            education: [],
+            skills: [],
+          },
         }),
       )
       .mockResolvedValueOnce(response(201, { version: 1 }));
 
-    render(<AuthWorkspace />);
+    renderWorkspace();
     await screen.findByText("Signed in as candidate@example.com");
+    await screen.findByRole("button", { name: "Upload resume" });
+    expect(screen.queryByRole("tab", { name: "Find jobs" })).toBeNull();
     const file = new File(["%PDF-1.4"], "resume.pdf", {
       type: "application/pdf",
     });
@@ -137,25 +158,26 @@ describe("AuthWorkspace", () => {
       screen.getByRole("button", { name: "Upload resume" }).closest("form")!,
     );
 
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
     await screen.findByText("Resume uploaded. Waiting to parse…");
-    const editor = await screen.findByLabelText(
-      "Review and edit your parsed resume (JSON)",
-      {},
-      { timeout: 3000 },
-    );
-    expect((editor as HTMLTextAreaElement).value).toContain('"A Candidate"');
-    expect(editor.tagName).toBe("TEXTAREA");
+    const nameField = await screen.findByLabelText("Name", {}, { timeout: 3000 });
+    expect((nameField as HTMLInputElement).value).toBe("A Candidate");
+    expect(screen.queryByLabelText("Advanced JSON")).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Save reviewed resume" }));
-    await screen.findByText("Reviewed resume saved as version 1.");
-    expect(fetchMock.mock.calls[3]?.[0]).toBe(
+    await screen.findByRole("tab", { name: "Find jobs" });
+    expect(fetchMock.mock.calls[4]?.[0]).toBe(
       "http://localhost:8000/api/resume/master",
     );
-    const saveRequest = fetchMock.mock.calls[3]?.[1] as RequestInit;
+    const saveRequest = fetchMock.mock.calls[4]?.[1] as RequestInit;
     expect(saveRequest.method).toBe("PUT");
     expect(JSON.parse(String(saveRequest.body))).toEqual({
-      json_resume: { basics: { name: "A Candidate" }, work: [] },
+      json_resume: {
+        basics: { name: "A Candidate" },
+        work: [],
+        education: [],
+        skills: [],
+      },
       upload_id: 12,
     });
   });

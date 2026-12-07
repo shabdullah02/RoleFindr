@@ -1,4 +1,4 @@
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 
 import pytest
 from django.contrib.auth import get_user_model
@@ -10,7 +10,6 @@ from jobs.models import (
     Job,
     JobMatch,
     JobSearch,
-    PerUserDailyQuota,
 )
 from resumes.models import TailoredResume
 
@@ -227,53 +226,17 @@ def test_search_history_is_owner_scoped_newest_first_with_result_count(user):
     assert response.data[1]["result_count"] == 1
 
 
-def test_quota_returns_users_remaining_searches_limits_and_reset_time(
-    user,
-    settings,
-):
-    settings.JOB_SEARCH_MAX_PER_USER_PER_DAY = 4
-    settings.DAILY_LLM_SCORE_LIMIT = 12
-    settings.DAILY_TAILORING_LIMIT = 3
-    today = datetime.now(tz=UTC).date()
-    JobSearch.objects.create(
-        owner=user,
-        normalized_params={"query": "counted"},
-        uses_budget=True,
-    )
-    JobSearch.objects.create(
-        owner=user,
-        normalized_params={"query": "cached"},
-        uses_budget=False,
-    )
-    PerUserDailyQuota.objects.create(
-        user=user,
-        day=today,
-        kind=PerUserDailyQuota.Kind.LLM_SCORE,
-        used=9,
-    )
-
-    response = authenticated_client(user).get("/api/quota")
-
-    assert response.status_code == 200
-    assert response.data["remaining_searches"] == 3
-    assert response.data["limits"] == {
-        "searches": 4,
-        "llm_scores": 12,
-        "tailorings": 3,
-    }
-    assert response.data["reset_at"] == datetime.combine(
-        today + timedelta(days=1),
-        datetime.min.time(),
-        tzinfo=UTC,
-    ).isoformat().replace("+00:00", "Z")
-    assert "descriptions" not in response.data["limits"]
-
-
 @pytest.mark.parametrize(
     "path",
-    ["/api/inbox", "/api/applications/1", "/api/jobs/search", "/api/quota"],
+    ["/api/inbox", "/api/applications/1", "/api/jobs/search"],
 )
 def test_read_endpoints_require_session_authentication(path):
     response = APIClient().get(path)
 
     assert response.status_code in {401, 403}
+
+
+def test_quota_endpoint_is_removed():
+    response = APIClient().get("/api/quota")
+
+    assert response.status_code == 404

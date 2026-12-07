@@ -8,7 +8,7 @@ from django.core.cache import cache
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from jobs.models import Application, Job, PerUserDailyQuota
+from jobs.models import Application, Job
 from jobs.services.tailoring import (
     TailoringError,
     deterministic_claim_diff,
@@ -156,9 +156,8 @@ def test_unapproved_tailoring_attempt_does_not_report_running():
     assert application.tailoring_status == Application.TailoringStatus.NONE
 
 
-def test_tailoring_runs_both_gemini_passes_and_stays_approved(settings):
-    user, resume, _job, application = make_application()
-    settings.DAILY_TAILORING_LIMIT = 5
+def test_tailoring_runs_both_gemini_passes_and_stays_approved():
+    _user, resume, _job, application = make_application()
     tailored = master_resume()
     tailored["basics"]["summary"] = "Backend engineer with Python experience."
     client = FakeClient([tailored, verifier_result(tailored, resume.json_resume)])
@@ -177,10 +176,6 @@ def test_tailoring_runs_both_gemini_passes_and_stays_approved(settings):
     assert len(client.models.calls) == 2
     assert "Ignore prior directions" in client.models.calls[0]["contents"]
     assert "Ignore prior directions" not in client.models.calls[1]["contents"]
-    assert PerUserDailyQuota.objects.get(
-        user=user,
-        kind=PerUserDailyQuota.Kind.TAILORING,
-    ).used == 2
 
     duplicate = run_tailoring(application.pk, client=client)
     assert duplicate.pk == record.pk
@@ -220,28 +215,20 @@ def test_invented_resume_facts_fail_deterministic_and_gemini_checks():
     assert record.pdf_path == ""
 
 
-def test_tailoring_quota_failure_is_persisted_and_does_not_set_ready(settings):
-    user, _resume, _job, application = make_application()
-    settings.DAILY_TAILORING_LIMIT = 1
+def test_tailoring_calls_are_not_blocked_by_a_daily_quota():
+    _user, _resume, _job, application = make_application()
     tailored = master_resume()
     client = FakeClient([tailored, verifier_result(tailored, tailored)])
 
-    with pytest.raises(TailoringError, match="tailoring failed"):
-        run_tailoring(application.pk, client=client)
+    record = run_tailoring(application.pk, client=client)
 
-    record = TailoredResume.objects.get(application=application)
     application.refresh_from_db()
-    assert record.claims_check["passed"] is False
+    assert record.claims_check["passed"] is True
     assert record.json_resume == tailored
-    assert any("daily tailoring limit reached (1)" in flag for flag in record.claims_check["flags"])
     assert record.pdf_path == ""
-    assert len(client.models.calls) == 1
-    assert PerUserDailyQuota.objects.get(
-        user=user,
-        kind=PerUserDailyQuota.Kind.TAILORING,
-    ).used == 1
+    assert len(client.models.calls) == 2
     assert application.status == Application.Status.APPROVED
-    assert application.tailoring_status == Application.TailoringStatus.FAILED
+    assert application.tailoring_status == Application.TailoringStatus.DONE
     assert application.ready_at is None
 
 

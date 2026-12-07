@@ -1,8 +1,7 @@
 import pytest
 from django.utils import timezone
 
-from jobs.models import Job, Profile, ScrapeLog
-from jobs.services import budget
+from jobs.models import Job, Profile
 from jobs.services.descriptions import fill_descriptions
 from jobs.services.filters import check_job
 from jobs.sources.linkedin import LinkedInBlocked
@@ -32,13 +31,12 @@ def test_require_description_switch():
 
 
 @pytest.mark.django_db
-def test_budget_caps_fetches(settings):
-    settings.LINKEDIN_MAX_DESCRIPTIONS_PER_DAY = 2
+def test_fetches_all_descriptions_without_a_daily_cap():
     for i in range(5):
         Job.objects.create(source="linkedin", external_id=str(i), title="Software Engineer",
                            location="Karachi", url=f"http://x/{i}", apply_url="", description="",
                            fetched_at=timezone.now())
     calls = []
     res = fill_descriptions(Profile(), fetch=lambda u: calls.append(u) or "desc")
-    assert len(calls) == 2 and res["filled"] == 2 and budget.remaining("description") == 0
-    assert ScrapeLog.objects.filter(kind="description").count() == 2
+    assert len(calls) == 5
+    assert res == {"filled": 5, "empty": 0}

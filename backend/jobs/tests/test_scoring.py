@@ -7,8 +7,7 @@ import pytest
 from django.contrib.auth import get_user_model
 from django.utils import timezone
 
-from jobs.models import Application, Job, JobMatch, PerUserDailyQuota, Profile
-from jobs.services.quota import QuotaExceeded
+from jobs.models import Application, Job, JobMatch, Profile
 from jobs.services.scoring import (
     _parse_gemini_json,
     score_jobs_for_user,
@@ -157,7 +156,6 @@ def test_scoring_cache():
     assert len(results2) == 1
     assert results2[0]["llm_score"] == results1[0]["llm_score"]
     assert Application.objects.filter(user=user, job=job, status="inbox").exists()
-    assert PerUserDailyQuota.objects.filter(user=user).count() == 2
 
 
 @pytest.mark.django_db(transaction=True)
@@ -258,8 +256,7 @@ def test_score_jobs_command(tmp_path, monkeypatch, capsys):
 
 
 @pytest.mark.django_db(transaction=True)
-def test_llm_retry_counts_against_limit(settings):
-    settings.DAILY_LLM_SCORE_LIMIT = 1
+def test_llm_retry_runs_without_a_daily_cap():
     user = User.objects.create_user(email="retry-limit@example.com", password="pw12345!")
     Profile.objects.create(user=user)
     job = make_job(external_id="retry-limit-1")
@@ -267,7 +264,5 @@ def test_llm_retry_counts_against_limit(settings):
     models_mock = FakeGenAIModels(responses=[BAD_GEMINI_RESPONSE])
     client = FakeClient(models_mock)
 
-    with pytest.raises(QuotaExceeded) as exc:
-        _run_scoring(user, [job], client=client)
-    assert exc.value.kind == "llm_score"
-    assert exc.value.limit == 1
+    _run_scoring(user, [job], client=client)
+    assert models_mock.generate_calls == 2

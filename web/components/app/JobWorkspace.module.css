@@ -1,0 +1,254 @@
+.workspace {
+  width: min(100%, 56rem);
+  color: var(--ink);
+  text-align: left;
+}
+
+.tabList {
+  display: flex;
+  margin-bottom: 1rem;
+  gap: 0.5rem;
+  overflow-x: auto;
+}
+
+.tab,
+.activeTab {
+  min-height: 2.75rem;
+  padding: 0.65rem 1rem;
+  border: 1px solid var(--ink);
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+  font: inherit;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.activeTab {
+  background: var(--ink);
+  color: var(--bg);
+}
+
+.tab:focus-visible,
+.activeTab:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.panel {
+  --panel-padding: 1.25rem;
+  --panel-gap: calc(var(--panel-padding) + 1px);
+  padding: var(--panel-padding);
+  border: 1px solid var(--ink);
+  border-radius: calc(var(--radius-inner) + var(--panel-gap));
+  background: var(--bg);
+}
+
+.panel h2 {
+  margin: 0 0 0.5rem;
+  font-family: var(--font-serif);
+  font-size: 1.75rem;
+  font-weight: 500;
+}
+
+.intro,
+.empty,
+.jobMeta,
+.detail,
+.rationale,
+.searchStatus p {
+  margin: 0;
+  line-height: 1.55;
+}
+
+.intro {
+  margin-bottom: 1rem;
+}
+
+.form {
+  display: grid;
+  gap: 1rem;
+}
+
+.form label {
+  display: grid;
+  gap: 0.4rem;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.form label span {
+  font-size: 0.8rem;
+  font-weight: 400;
+}
+
+.form input,
+.form textarea,
+.form select {
+  width: 100%;
+  min-width: 0;
+  padding: 0.7rem 0.8rem;
+  border: 1px solid var(--ink);
+  border-radius: var(--radius-md);
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 400;
+}
+
+.form textarea {
+  resize: vertical;
+}
+
+.form input:focus-visible,
+.form textarea:focus-visible,
+.form select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.button {
+  min-height: 2.75rem;
+  padding: 0.65rem 1rem;
+  border: 1px solid var(--ink);
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  font: inherit;
+  font-weight: 600;
+}
+
+.primaryButton {
+  background: var(--ink);
+  color: var(--bg);
+}
+
+.primaryButton:hover:not(:disabled) {
+  background: var(--bg);
+  color: var(--ink);
+}
+
+.secondaryButton {
+  background: transparent;
+  color: var(--ink);
+}
+
+.secondaryButton:hover:not(:disabled) {
+  background: var(--ink);
+  color: var(--bg);
+}
+
+.button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.button:disabled {
+  border-style: dashed;
+  cursor: not-allowed;
+}
+
+.message,
+.success {
+  margin: 1rem 0 0;
+  line-height: 1.5;
+}
+
+.message {
+  font-weight: 600;
+}
+
+.success {
+  font-weight: 600;
+}
+
+.searchStatus {
+  display: grid;
+  margin-top: 1rem;
+  gap: 0.4rem;
+}
+
+.jobList {
+  display: grid;
+  margin-top: 1rem;
+  gap: 1rem;
+}
+
+.jobCard {
+  --card-padding: 1rem;
+  --card-gap: calc(var(--card-padding) + 1px);
+  display: grid;
+  padding: var(--card-padding);
+  border: 1px solid var(--ink);
+  border-radius: calc(var(--radius-inner) + var(--card-gap));
+  gap: 0.75rem;
+}
+
+.jobHeading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.jobHeading h3 {
+  margin: 0 0 0.25rem;
+  font-size: 1.15rem;
+}
+
+.jobMeta,
+.detail,
+.rationale {
+  font-size: 0.9rem;
+}
+
+.score {
+  flex: none;
+  margin: 0;
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.jobLink {
+  width: fit-content;
+  color: var(--ink);
+  font-weight: 600;
+  text-decoration-color: var(--accent);
+  text-underline-offset: 0.2em;
+}
+
+.jobLink:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.tailoringStatus {
+  font-weight: 600;
+}
+
+.tailoringStatus ul {
+  margin: 0.5rem 0 0;
+  padding-left: 1.25rem;
+  font-weight: 400;
+}
+
+.logout {
+  margin-top: 1rem;
+}
+
+@media (max-width: 40rem) {
+  .panel {
+    --panel-padding: 1rem;
+  }
+
+  .jobHeading {
+    flex-direction: column;
+    gap: 0.35rem;
+  }
+}

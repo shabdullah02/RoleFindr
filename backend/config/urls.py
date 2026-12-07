@@ -9,7 +9,6 @@ from jobs.views import (
     ApplicationRejectView,
     InboxView,
     PreferencesView,
-    QuotaView,
 )
 
 urlpatterns = [
@@ -20,7 +19,6 @@ urlpatterns = [
     path("api/applications/<int:pk>", ApplicationDetailView.as_view()),
     path("api/applications/<int:pk>/approve", ApplicationApproveView.as_view()),
     path("api/applications/<int:pk>/reject", ApplicationRejectView.as_view()),
-    path("api/quota", QuotaView.as_view()),
     path("api/preferences", PreferencesView.as_view()),
     path("admin/", admin.site.urls),
     path("api/health", health),

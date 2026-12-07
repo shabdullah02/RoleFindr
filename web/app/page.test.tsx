@@ -7,9 +7,14 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { AuthModalProvider } from "@/components/auth/AuthModalContext";
+import { AuthSessionProvider } from "@/components/auth/AuthSessionProvider";
 import Home from "./page";
 
-const fetchMock = vi.fn<typeof fetch>();
+const fetchMock = vi.fn<
+  [input: RequestInfo | URL, init?: RequestInit],
+  Promise<Response>
+>();
 
 function response(status: number, body: unknown): Response {
   return {
@@ -17,6 +22,16 @@ function response(status: number, body: unknown): Response {
     status,
     text: async () => JSON.stringify(body),
   } as Response;
+}
+
+function renderHome() {
+  return render(
+    <AuthSessionProvider>
+      <AuthModalProvider>
+        <Home />
+      </AuthModalProvider>
+    </AuthSessionProvider>,
+  );
 }
 
 beforeEach(() => {
@@ -34,7 +49,7 @@ afterEach(() => {
 });
 
 test("renders the existing hero headline", () => {
-  render(<Home />);
+  renderHome();
   expect(screen.getByText("RoleFindr")).toBeTruthy();
 
   const headline = screen.getByRole("heading", {
@@ -45,8 +60,8 @@ test("renders the existing hero headline", () => {
   );
 });
 
-test("renders the section links and routes auth actions", () => {
-  render(<Home />);
+test("opens and switches auth modes without changing the route", async () => {
+  renderHome();
 
   const navigation = screen.getByRole("navigation", {
     name: "Primary navigation",
@@ -70,28 +85,58 @@ test("renders the section links and routes auth actions", () => {
     expect(section).toBeTruthy();
     expect(section?.textContent).toContain("Coming soon.");
   }
+
+  const signInButton = links.getByRole("button", { name: "Sign in" });
+  expect(signInButton.classList.contains("rolefindr-cta")).toBe(true);
   expect(
-    screen.getAllByRole("link", { name: "Get Started" }).map((link) =>
-      link.getAttribute("href"),
-    ),
-  ).toEqual(["/signup", "/signup"]);
-  expect(
-    links.getByRole("link", { name: "Sign in" }).getAttribute("href"),
-  ).toBe("/login");
-  expect(
-    links.getByRole("link", { name: "Sign in" }).classList.contains("rolefindr-cta"),
+    links
+      .getByRole("button", { name: "Get Started" })
+      .classList.contains("rolefindr-cta"),
   ).toBe(true);
-  expect(
-    screen
-      .getAllByRole("link", { name: "Get Started" })
-      .every((link) => link.classList.contains("rolefindr-cta")),
-  ).toBe(true);
+
+  fireEvent.click(signInButton);
+  const dialog = await screen.findByRole("dialog");
+  expect(window.location.pathname).toBe("/");
+  expect(screen.getByRole("heading", { name: "Welcome back to RoleFindr" })).toBeTruthy();
+  expect(document.body.style.overflow).toBe("hidden");
+
+  fireEvent.click(within(dialog).getByRole("button", { name: "Sign up now" }));
+  expect(screen.getByRole("dialog")).toBe(dialog);
+  expect(screen.getByRole("heading", { name: "Welcome to RoleFindr" })).toBeTruthy();
+  expect(window.location.pathname).toBe("/");
+
+  fireEvent.keyDown(document, { key: "Escape" });
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(document.body.style.overflow).toBe("");
+  expect(document.activeElement).toBe(signInButton);
 });
 
 test("keeps every login form off the landing page", () => {
-  const { container } = render(<Home />);
+  const { container } = renderHome();
 
   expect(container.querySelector("form")).toBeNull();
+});
+
+test("closes auth modal from its close button and backdrop", async () => {
+  renderHome();
+  const hero = within(screen.getByRole("main"));
+  const trigger = hero.getByRole("button", { name: "Get Started" });
+
+  fireEvent.click(trigger);
+  let dialog = await screen.findByRole("dialog");
+  fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(document.body.style.overflow).toBe("");
+
+  fireEvent.click(trigger);
+  dialog = await screen.findByRole("dialog");
+  const backdrop = dialog.parentElement;
+  if (!backdrop) {
+    throw new Error("Expected the auth modal to have a backdrop.");
+  }
+  fireEvent.click(backdrop);
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(document.body.style.overflow).toBe("");
 });
 
 test("replaces auth actions with app links for signed-in users", async () => {
@@ -101,7 +146,7 @@ test("replaces auth actions with app links for signed-in users", async () => {
       data: { user: { email: "candidate@example.com" } },
     }),
   );
-  render(<Home />);
+  renderHome();
 
   await waitFor(() => {
     expect(screen.getAllByRole("link", { name: "Open app" })).toHaveLength(2);
@@ -111,7 +156,7 @@ test("replaces auth actions with app links for signed-in users", async () => {
 });
 
 test("ramps the navbar background through three scroll stages without a shadow", () => {
-  render(<Home />);
+  renderHome();
   const navbar = screen.getByRole("banner");
   const stages = [
     [100, "rolefindr-navbar--scroll-1", "rgb(248, 245, 238)"],
@@ -132,7 +177,7 @@ test("ramps the navbar background through three scroll stages without a shadow",
 });
 
 test("provides an accessible collapsible mobile navigation control", () => {
-  const { container } = render(<Home />);
+  const { container } = renderHome();
   const openButton = container.querySelector<HTMLButtonElement>(
     'button[aria-controls="mobile-navigation"]',
   );

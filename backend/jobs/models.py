@@ -206,24 +206,6 @@ class ApplicationEvent(models.Model):
         ]
 
 
-class ScrapeLog(models.Model):
-    kind = models.CharField(max_length=20)  # search | description
-    at = models.DateTimeField(auto_now_add=True)
-
-
-class BudgetLock(models.Model):
-    day = models.DateField()
-    kind = models.CharField(max_length=20)
-
-    class Meta:
-        constraints = [  # noqa: RUF012
-            models.UniqueConstraint(
-                fields=["day", "kind"],
-                name="uniq_budgetlock_day_kind",
-            )
-        ]
-
-
 class JobSearch(models.Model):
     class Status(models.TextChoices):
         PENDING = "pending"
@@ -244,7 +226,6 @@ class JobSearch(models.Model):
     )
     result_job_ids = models.JSONField(default=list, blank=True)
     error = models.CharField(max_length=300, blank=True)
-    uses_budget = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -253,28 +234,4 @@ class JobSearch(models.Model):
                 fields=["owner", "created_at"],
                 name="jobs_jobsea_owner_i_2a4c92_idx",
             ),
-        ]
-
-
-class PerUserDailyQuota(models.Model):
-    class Kind(models.TextChoices):
-        EMBEDDING = "embedding"
-        LLM_SCORE = "llm_score"
-        TAILORING = "tailoring"
-
-    user = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.CASCADE,
-        related_name="daily_quotas",
-    )
-    day = models.DateField()
-    kind = models.CharField(max_length=20, choices=Kind.choices)
-    used = models.PositiveIntegerField(default=0)
-
-    class Meta:
-        constraints = [  # noqa: RUF012
-            models.UniqueConstraint(
-                fields=["user", "day", "kind"],
-                name="uniq_user_quota_day_kind",
-            )
         ]

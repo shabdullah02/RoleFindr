@@ -2,12 +2,22 @@
   --bg: #F3EEE3;
   --ink: #111111;
   --accent: #D9541E;
+  --color-bg: var(--bg);
+  --color-ink: var(--ink);
   --color-accent: var(--accent);
+  --color-surface: #FFFFFF;
+  --color-google-blue: #4285F4;
+  --color-google-red: #EA4335;
+  --color-google-yellow: #FBBC05;
+  --color-google-green: #34A853;
   color-scheme: light;
 
   --font-serif: var(--font-fraunces);
   --font-sans: var(--font-inter);
 
+  --space-modal: 2rem;
+  --space-modal-mobile: 1.25rem;
+  --shadow-modal: 0 1rem 3rem rgba(0, 0, 0, 0.18);
   --radius-md: 10px;
   --radius-pill: 999px;
   --radius-outer: 16px;

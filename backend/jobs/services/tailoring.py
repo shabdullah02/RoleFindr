@@ -8,7 +8,6 @@ from django.core.cache import cache
 from django.db import transaction
 
 from jobs.models import Application
-from jobs.services.quota import QuotaExceeded, consume
 from jobs.services.scoring import _get_genai_client
 from resumes.models import MasterResume, TailoredResume
 
@@ -244,8 +243,7 @@ DETERMINISTIC_CLAIMS (JSON data):
 """
 
 
-def _call_gemini(user, client, prompt: str) -> dict:
-    consume(user, "tailoring")
+def _call_gemini(client, prompt: str) -> dict:
     response = client.models.generate_content(
         model=TAILOR_MODEL,
         contents=prompt,
@@ -255,14 +253,12 @@ def _call_gemini(user, client, prompt: str) -> dict:
 
 
 def _verify_claims(
-    user,
     client,
     master_resume: dict,
     tailored_resume: dict,
     deterministic_claims: dict[str, list[str]],
 ) -> dict:
     result = _call_gemini(
-        user,
         client,
         _claims_prompt(master_resume, tailored_resume, deterministic_claims),
     )
@@ -336,9 +332,8 @@ def _verify_claims(
     }
 
 
-def _generate_resume(user, client, master_resume: dict, job_description: str) -> dict:
+def _generate_resume(client, master_resume: dict, job_description: str) -> dict:
     generated = _call_gemini(
-        user,
         client,
         _tailoring_prompt(master_resume, job_description),
     )
@@ -347,11 +342,10 @@ def _generate_resume(user, client, master_resume: dict, job_description: str) ->
     return generated
 
 
-def _check_tailored_resume(user, client, master_resume: dict, generated: dict) -> dict:
+def _check_tailored_resume(client, master_resume: dict, generated: dict) -> dict:
     deterministic_claims = extract_claims(generated)
     deterministic_flags = deterministic_claim_diff(master_resume, generated)
     verification = _verify_claims(
-        user,
         client,
         master_resume,
         generated,
@@ -366,8 +360,6 @@ def _check_tailored_resume(user, client, master_resume: dict, generated: dict) -
 
 
 def _error_flag(error: Exception) -> str:
-    if isinstance(error, QuotaExceeded):
-        return f"daily tailoring limit reached ({error.limit})"
     return f"tailoring or claims check failed ({type(error).__name__})"
 
 
@@ -441,13 +433,11 @@ def run_tailoring(application_id: int, *, client=None) -> TailoredResume:
                 raise TailoringError("job description is unavailable")
             client = client or _get_genai_client()
             tailored_json = _generate_resume(
-                application.user,
                 client,
                 master.json_resume,
                 application.job.description,
             )
             claims_check = _check_tailored_resume(
-                application.user,
                 client,
                 master.json_resume,
                 tailored_json,

@@ -10,11 +10,10 @@ from django.core.cache import cache
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from jobs.models import Job, ScrapeLog
+from jobs.models import Job
 from jobs.services import import_url
 from jobs.services.import_url import (
     JobImportError,
-    LinkedInDescriptionBudgetExceeded,
     PageResponse,
     ValidatedTarget,
     fetch_job_page,
@@ -472,9 +471,8 @@ def test_import_deduplicates_before_scoring_and_scores_only_one_job(monkeypatch)
     assert job.description == "Build useful software"
 
 
-def test_linkedin_description_budget_is_reserved_before_fetch(monkeypatch, settings):
+def test_linkedin_job_import_has_no_daily_description_cap(monkeypatch):
     user = make_user()
-    settings.LINKEDIN_MAX_DESCRIPTIONS_PER_DAY = 1
     linkedin_target = target(
         url="https://www.linkedin.com/jobs/view/1234567",
         host="www.linkedin.com",
@@ -497,12 +495,10 @@ def test_linkedin_description_budget_is_reserved_before_fetch(monkeypatch, setti
     assert job.source == "linkedin"
     assert job.external_id == "1234567"
     assert network_calls == [True]
-    assert ScrapeLog.objects.filter(kind="description").count() == 1
 
 
-def test_linkedin_budget_exhaustion_prevents_fetch(monkeypatch, settings):
+def test_linkedin_job_import_is_not_blocked_by_daily_description_cap(monkeypatch):
     user = make_user()
-    settings.LINKEDIN_MAX_DESCRIPTIONS_PER_DAY = 0
     linkedin_target = target(
         url="https://www.linkedin.com/jobs/view/1234567",
         host="www.linkedin.com",
@@ -515,15 +511,19 @@ def test_linkedin_budget_exhaustion_prevents_fetch(monkeypatch, settings):
     monkeypatch.setattr(
         import_url,
         "_request_target",
-        lambda *_args: pytest.fail("budget must be reserved before fetching"),
+        lambda *_args: PageResponse(200, {"content-type": "text/html"}, html_page()),
     )
 
-    with pytest.raises(LinkedInDescriptionBudgetExceeded):
-        import_job_url(user, linkedin_target.url, scorer=lambda *_a, **_k: [])
-    assert ScrapeLog.objects.filter(kind="description").count() == 0
+    job, _matches = import_job_url(
+        user,
+        linkedin_target.url,
+        scorer=lambda *_a, **_k: [],
+    )
+
+    assert job.external_id == "1234567"
 
 
-def test_linkedin_cached_job_is_free_and_not_fetched(monkeypatch):
+def test_linkedin_cached_job_is_not_fetched(monkeypatch):
     user = make_user()
     linkedin_target = target(
         url="https://www.linkedin.com/jobs/view/1234567",
@@ -543,11 +543,6 @@ def test_linkedin_cached_job_is_free_and_not_fetched(monkeypatch):
         url=linkedin_target.url,
         apply_url=linkedin_target.url,
         fetched_at=timezone.now(),
-    )
-    monkeypatch.setattr(
-        import_url.budget,
-        "consume",
-        lambda _kind: pytest.fail("a cached job must not spend description budget"),
     )
     monkeypatch.setattr(
         import_url,

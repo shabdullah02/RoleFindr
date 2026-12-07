@@ -17,7 +17,6 @@ from django.utils import timezone
 from django.utils.dateparse import parse_date, parse_datetime
 
 from jobs.models import Job, Profile
-from jobs.services import budget
 from jobs.services.scoring import score_jobs_for_user
 from resumes.models import MasterResume
 
@@ -32,11 +31,6 @@ class JobImportError(Exception):
         super().__init__(detail)
         self.detail = detail
         self.status_code = status_code
-
-
-class LinkedInDescriptionBudgetExceeded(JobImportError):
-    def __init__(self):
-        super().__init__("the platform's daily LinkedIn description limit is used up", 429)
 
 
 @dataclass(frozen=True)
@@ -550,13 +544,8 @@ def import_job_url(user, url: str, *, scorer=None) -> tuple[Job, list[dict]]:
         if remaining <= 0:
             raise JobImportError("fetching the job page timed out", 504)
 
-        def reserve_linkedin_description():
-            if not budget.consume("description"):
-                raise LinkedInDescriptionBudgetExceeded
-
         page = fetch_job_page(
             url,
-            before_request=reserve_linkedin_description,
             initial_target=target,
             timeout=remaining,
         )

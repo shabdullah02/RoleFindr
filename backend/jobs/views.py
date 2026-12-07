@@ -1,6 +1,3 @@
-from datetime import UTC, datetime, time, timedelta
-
-from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 from rest_framework import serializers
@@ -17,12 +14,10 @@ from jobs.models import (
     Job,
     JobMatch,
     JobSearch,
-    PerUserDailyQuota,
     Profile,
 )
 from jobs.services.import_url import JobImportError, import_job_url
-from jobs.services.quota import QuotaExceeded, limit_for
-from jobs.services.search import SearchRejected, searches_used_today, start_search
+from jobs.services.search import SearchRejected, start_search
 from jobs.tasks import run_search_task, tailor_application_task
 from resumes.models import MasterResume, TailoredResume
 
@@ -117,11 +112,6 @@ class JobImportView(APIView):
             job, matches = import_job_url(request.user, body.validated_data["url"])
         except JobImportError as exc:
             return Response({"detail": exc.detail}, status=exc.status_code)
-        except QuotaExceeded as exc:
-            return Response(
-                {"detail": f"daily {exc.kind} limit reached ({exc.limit})"},
-                status=429,
-            )
         return Response({
             "job": {
                 "id": job.id,
@@ -228,34 +218,6 @@ class ApplicationDetailView(APIView):
         if application is None:
             return Response({"detail": "not found"}, status=404)
         return Response(ApplicationDetailSerializer(application).data)
-
-
-class QuotaView(APIView):
-    authentication_classes = [SessionAuthentication]  # noqa: RUF012
-    permission_classes = [IsAuthenticated]  # noqa: RUF012
-
-    def get(self, request):
-        now = datetime.now(tz=UTC)
-        searches_limit = settings.JOB_SEARCH_MAX_PER_USER_PER_DAY
-        searches_remaining = max(
-            searches_limit - searches_used_today(request.user),
-            0,
-        )
-        today = now.date()
-        reset_at = datetime.combine(
-            today + timedelta(days=1),
-            time.min,
-            tzinfo=UTC,
-        )
-        return Response({
-            "remaining_searches": searches_remaining,
-            "limits": {
-                "searches": searches_limit,
-                "llm_scores": limit_for(PerUserDailyQuota.Kind.LLM_SCORE),
-                "tailorings": limit_for(PerUserDailyQuota.Kind.TAILORING),
-            },
-            "reset_at": reset_at.isoformat().replace("+00:00", "Z"),
-        })
 
 
 class ApplicationTransitionView(APIView):

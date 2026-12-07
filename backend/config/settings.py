@@ -63,23 +63,19 @@ GEMINI_API_KEY = env("GEMINI_API_KEY", default="")
 SCORING_TOP_N = env.int("SCORING_TOP_N", default=20)
 SCORING_THRESHOLD = env.int("SCORING_THRESHOLD", default=70)
 
-# --- ResumeIQ ---
-RESUMEIQ_URL = env("RESUMEIQ_URL", default="")
-RESUMEIQ_API_KEY = env("RESUMEIQ_API_KEY", default="")  # no trailing comma
+# --- Resume parsing ---
+GEMINI_PARSE_MODEL = env(
+    "GEMINI_PARSE_MODEL",
+    default="gemini-3.5-flash-lite",
+)
 RESUME_MAX_UPLOADS_PER_HOUR = env.int("RESUME_MAX_UPLOADS_PER_HOUR", default=5)
 
-# --- Cache and budgets (ADR 0003) ---
+# --- Cache (ADR 0003) ---
 CACHES = {"default": {"BACKEND": "django.core.cache.backends.redis.RedisCache", "LOCATION": env("REDIS_URL")}}
-LINKEDIN_MAX_SEARCHES_PER_DAY = env.int("LINKEDIN_MAX_SEARCHES_PER_DAY", default=3)
-LINKEDIN_MAX_DESCRIPTIONS_PER_DAY = env.int("LINKEDIN_MAX_DESCRIPTIONS_PER_DAY", default=40)
-JOB_SEARCH_MAX_PER_USER_PER_DAY = env.int("JOB_SEARCH_MAX_PER_USER_PER_DAY", default=1)
 JOB_SEARCH_CACHE_SECONDS = 6 * 60 * 60
 JOB_IMPORT_MAX_BYTES = env.int("JOB_IMPORT_MAX_BYTES", default=1_000_000)
 JOB_IMPORT_TIMEOUT_SECONDS = env.int("JOB_IMPORT_TIMEOUT_SECONDS", default=10)
 JOB_IMPORT_MAX_REDIRECTS = env.int("JOB_IMPORT_MAX_REDIRECTS", default=3)
-DAILY_EMBEDDING_LIMIT = env.int("DAILY_EMBEDDING_LIMIT", default=200)
-DAILY_LLM_SCORE_LIMIT = env.int("DAILY_LLM_SCORE_LIMIT", default=20)
-DAILY_TAILORING_LIMIT = env.int("DAILY_TAILORING_LIMIT", default=5)
 LINKEDIN_PROXIES = [p for p in env.list("LINKEDIN_PROXIES", default=[]) if p]
 REST_FRAMEWORK = {
     "DEFAULT_THROTTLE_RATES": {

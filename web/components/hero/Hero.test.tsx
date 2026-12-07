@@ -1,5 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
+import { AuthModalProvider } from "@/components/auth/AuthModalContext";
+import { AuthSessionProvider } from "@/components/auth/AuthSessionProvider";
 import Hero from "./Hero";
 import WaitlistForm from "./WaitlistForm";
 
@@ -64,7 +66,21 @@ afterAll(() => {
 });
 
 test("renders the hero headline with its accessible name", () => {
-  render(<Hero />);
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockResolvedValue({
+      ok: false,
+      status: 401,
+      text: async () => JSON.stringify({ meta: { is_authenticated: false } }),
+    }),
+  );
+  render(
+    <AuthSessionProvider>
+      <AuthModalProvider>
+        <Hero />
+      </AuthModalProvider>
+    </AuthSessionProvider>,
+  );
 
   expect(
     screen.getByRole("heading", {

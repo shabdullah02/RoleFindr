@@ -16,7 +16,6 @@ from django.db import IntegrityError
 from django.utils import timezone
 
 from jobs.models import Application, Job, JobMatch
-from jobs.services.quota import QuotaExceeded, consume
 
 logger = logging.getLogger(__name__)
 
@@ -80,12 +79,9 @@ def embed_text(
     *,
     client=None,
     task_type="RETRIEVAL_DOCUMENT",
-    user=None,
 ) -> list[float]:
     """Get a Gemini embedding vector for a text string."""
     client = client or _get_genai_client()
-    if user is not None:
-        consume(user, "embedding")
     result = client.models.embed_content(
         model=EMBED_MODEL,
         contents=text,
@@ -94,7 +90,7 @@ def embed_text(
     return result.embeddings[0].values
 
 
-def embed_resume_text(json_resume: dict, *, client=None, user=None) -> list[float]:
+def embed_resume_text(json_resume: dict, *, client=None) -> list[float]:
     """Build a text representation of the JSON Resume and embed it."""
     parts = []
     basics = json_resume.get("basics", {})
@@ -119,18 +115,16 @@ def embed_resume_text(json_resume: dict, *, client=None, user=None) -> list[floa
         text,
         client=client,
         task_type="RETRIEVAL_DOCUMENT",
-        user=user,
     )
 
 
-def embed_job_text(job: Job, *, client=None, user=None) -> list[float]:
+def embed_job_text(job: Job, *, client=None) -> list[float]:
     """Embed a job's description + title."""
     text = f"{job.title}\n{job.company_name}\n{job.location}\n\n{job.description}"
     return embed_text(
         text,
         client=client,
         task_type="RETRIEVAL_DOCUMENT",
-        user=user,
     )
 
 
@@ -153,7 +147,6 @@ def score_job_with_llm(
     *,
     client=None,
     model: str | None = None,
-    user=None,
 ) -> ScoringResult:
     """Call Gemini with the rubric prompt. Returns parsed scoring result."""
     client = client or _get_genai_client()
@@ -167,8 +160,6 @@ def score_job_with_llm(
         job_description=(job.description or "")[:6000],
     )
 
-    if user is not None:
-        consume(user, "llm_score")
     response = client.models.generate_content(
         model=model,
         contents=prompt,
@@ -280,11 +271,9 @@ def score_jobs_for_user(
     jobs_without_embedding = Job.objects.filter(id__in=candidate_ids, embedding__isnull=True)
     for job in jobs_without_embedding.iterator():
         try:
-            vec = embed_job_text(job, client=client, user=user)
+            vec = embed_job_text(job, client=client)
             Job.objects.filter(id=job.id).update(embedding=vec)
             logger.info("score_jobs: embedded job_id=%d", job.id)
-        except QuotaExceeded:
-            raise
         except Exception:
             logger.exception("score_jobs: failed to embed job_id=%d", job.id)
 
@@ -293,7 +282,7 @@ def score_jobs_for_user(
     if master and master.embedding is not None:
         resume_vec = list(master.embedding)
     else:
-        resume_vec = embed_resume_text(json_resume, client=client, user=user)
+        resume_vec = embed_resume_text(json_resume, client=client)
         if master:
             MasterResume.objects.filter(pk=master.pk).update(embedding=resume_vec)
 
@@ -302,7 +291,6 @@ def score_jobs_for_user(
     logger.info("score_jobs: shortlisted %d jobs", len(shortlist))
 
     # 6. Score each shortlisted job with Gemini
-    # TODO(quota): add per-user LLM quotas to control cost
     results = []
     gemini_calls = 0
     for job_id, embed_score in shortlist:
@@ -343,7 +331,6 @@ def score_jobs_for_user(
                     json_resume,
                     job,
                     client=client,
-                    user=user,
                 )
                 gemini_calls += 1
                 break
@@ -353,8 +340,6 @@ def score_jobs_for_user(
                     logger.warning("score_jobs: bad JSON from Gemini for job_id=%d, retrying: %s", job_id, e)
                 else:
                     logger.error("score_jobs: failed to parse Gemini response for job_id=%d after retry", job_id)
-            except QuotaExceeded:
-                raise
             except Exception as e:  # noqa: BLE001
                 gemini_calls += 1
                 logger.error("score_jobs: Gemini call failed for job_id=%d: %s", job_id, e)

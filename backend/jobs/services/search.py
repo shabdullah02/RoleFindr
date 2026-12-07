@@ -4,17 +4,12 @@ import json
 import logging
 
 from django.conf import settings
-from django.contrib.auth import get_user_model
 from django.core.cache import cache
-from django.db import transaction
-from django.utils import timezone
 
 from jobs.models import Job, JobSearch, Profile
-from jobs.services import budget
 from jobs.services.descriptions import fill_descriptions
 from jobs.services.filters import check_job, norm
-from jobs.services.ingest_linkedin import BudgetExceeded, ingest_linkedin
-from jobs.services.quota import QuotaExceeded
+from jobs.services.ingest_linkedin import ingest_linkedin
 from jobs.services.scoring import score_jobs_for_user
 from jobs.sources.linkedin import LinkedInBlocked, LinkedInGuestSource
 from resumes.models import MasterResume
@@ -27,10 +22,6 @@ class SearchRejected(Exception):
         super().__init__(detail)
         self.detail = detail
         self.status_code = status_code
-
-
-class CacheExpired(Exception):
-    pass
 
 
 def _saved_profile(user) -> Profile:
@@ -65,32 +56,12 @@ def cache_key(params: dict) -> str:
     return "jobsearch:" + hashlib.sha256(json.dumps(parts).encode()).hexdigest()
 
 
-def searches_used_today(user) -> int:
-    return JobSearch.objects.filter(
-        owner=user,
-        uses_budget=True,
-        created_at__date=timezone.now().date(),
-    ).count()
-
-
 def start_search(user, data: dict) -> JobSearch:
-    """Validate limits and create a pending JobSearch. Makes no LinkedIn request."""
+    """Validate a search request and create a pending JobSearch."""
     params = normalize_params(data, _saved_profile(user))
     if not MasterResume.objects.filter(user=user).exists():
         raise SearchRejected("save your resume before searching", 400)
-    cached = cache.get(cache_key(params)) is not None
-    with transaction.atomic():
-        get_user_model().objects.select_for_update().get(pk=user.pk)
-        if not cached:
-            if searches_used_today(user) >= settings.JOB_SEARCH_MAX_PER_USER_PER_DAY:
-                raise SearchRejected("you have used today's search limit", 429)
-            if budget.remaining("search") == 0:
-                raise SearchRejected("the platform's daily LinkedIn limit is used up", 429)
-        return JobSearch.objects.create(
-            owner=user,
-            normalized_params=params,
-            uses_budget=not cached,
-        )
+    return JobSearch.objects.create(owner=user, normalized_params=params)
 
 
 class _Recorder:
@@ -109,10 +80,7 @@ def _find_job_ids(search: JobSearch, source) -> list[int]:
     key = cache_key(params)
     cached = cache.get(key)
     if cached is not None:
-        search.uses_budget = False
         return cached
-    if not search.uses_budget:
-        raise CacheExpired
     recorder = _Recorder(source or LinkedInGuestSource())
     ingest_linkedin(params["query"], params["location"], source=recorder)
     ids = list(
@@ -144,9 +112,8 @@ def run_search(search_id: int, *, source=None, fetch=None, scorer=None) -> None:
             blocklist=params["blocklist"],
             score_threshold=saved_profile.score_threshold,
         )
-        if search.uses_budget:
-            extra = {"fetch": fetch} if fetch else {}
-            fill_descriptions(profile, job_ids=job_ids, **extra)
+        extra = {"fetch": fetch} if fetch else {}
+        fill_descriptions(profile, job_ids=job_ids, **extra)
         matched = [
             job.id
             for job in Job.objects.filter(
@@ -168,19 +135,6 @@ def run_search(search_id: int, *, source=None, fetch=None, scorer=None) -> None:
             )
         search.result_job_ids = matched
         search.status = JobSearch.Status.COMPLETED
-    except BudgetExceeded:
-        search.uses_budget = False
-        _fail(search, "the platform's daily LinkedIn limit is used up")
-    except QuotaExceeded as exc:
-        search.uses_budget = False
-        if exc.kind == "embedding":
-            _fail(search, f"daily embedding limit reached ({exc.limit})")
-        elif exc.kind == "llm_score":
-            _fail(search, f"daily LLM score limit reached ({exc.limit})")
-        else:
-            _fail(search, f"daily {exc.kind} limit reached ({exc.limit})")
-    except CacheExpired:
-        _fail(search, "cached results expired, please search again")
     except LinkedInBlocked:
         logger.warning("job search %s: blocked by LinkedIn", search_id)
         _fail(search, "LinkedIn blocked the request, try again later")
@@ -188,7 +142,7 @@ def run_search(search_id: int, *, source=None, fetch=None, scorer=None) -> None:
         logger.exception("job search %s failed", search_id)
         _fail(search, "search failed")
     search.save(
-        update_fields=["status", "result_job_ids", "error", "uses_budget"],
+        update_fields=["status", "result_job_ids", "error"],
     )
 
 

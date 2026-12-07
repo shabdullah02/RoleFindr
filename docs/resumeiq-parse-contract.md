@@ -1,4 +1,8 @@
-# ResumeIQ `/parse` client contract
+# Superseded: ResumeIQ `/parse` client contract
+
+> **Status: Superseded by [ADR 0005](./adr/0005-in-process-resume-parser.md).**
+> This file is retained only as a historical record; the backend no longer
+> calls the ResumeIQ service.
 
 This documents the request and response expected by RoleFindr's
 `ResumeIQParser`. The API key and uploaded resume are sent only to the

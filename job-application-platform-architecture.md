@@ -49,7 +49,7 @@ Components:
 4. Database: PostgreSQL + pgvector
 5. Object storage: S3-compatible (MinIO locally) for resumes and PDFs
 6. LLM layer: Gemini API
-7. Resume service: ResumeIQ (existing project), wrapped behind an interface
+7. Resume parsing: in-process PDF/DOCX extraction with Gemini; see ADR 0005
 8. Chrome extension: Manifest V3 autofill helper
 9. Admin and ops: Django admin, Sentry, logs
 
@@ -72,7 +72,7 @@ Data flow:
 | Queue | Celery + Redis + Celery Beat | Decided |
 | LLM | Gemini API (parsing, scoring, tailoring, claims check) | Decided; see section 11 |
 | Embeddings | Gemini embeddings | Decided |
-| Resume service | ResumeIQ, wrapped behind an interface | Decided |
+| Resume parsing | In-process PDF/DOCX extraction with Gemini | Decided; see ADR 0005 |
 | PDF rendering | RenderCV (MIT) or WeasyPrint (BSD) | [CONFIRM] after 1-day test |
 | File storage | S3-compatible | Decided |
 | Extension | Chrome MV3, TypeScript | Decided |
@@ -134,7 +134,8 @@ Application status flow:
 
 ### 6.1 Onboarding
 1. Sign up by email (Google login optional).
-2. Upload resume (PDF or DOCX). Parse to JSON Resume via the ResumeIQ service.
+2. Upload a PDF or DOCX resume. Parse it locally and extract JSON Resume data
+   with Gemini (ADR 0005).
 3. User reviews and corrects the parsed data. Saved as MasterResume v1.
 4. Set preferences (titles, locations, remote, salary floor, blocklist).
 5. Pre-answer common questions into AnswerBank.
@@ -308,7 +309,6 @@ GET    /api/applications                      (tracker, filters)
 GET    /api/answers
 PUT    /api/answers
 POST   /api/jobs/import-url
-GET    /api/quota                             (today's cap and count)
 
 ## 10. Discovery sources and LinkedIn
 
@@ -348,7 +348,6 @@ versus external share before expanding LinkedIn coverage.
 - Daily apply cap: drawn at random from the integer array [15..23], once per
   user per day, stored in DailyApplyLog, and shown to the user.
 - Score threshold: platform default 70, user-adjustable.
-- Per-user LLM quotas on the free tier to control cost.
 
 ## 13. Risks
 
@@ -359,7 +358,7 @@ versus external share before expanding LinkedIn coverage.
 | Selector breakage in extension | Remote selector config; Playwright snapshot tests |
 | Fabricated resume claims | Claims check blocks "ready"; user sees flags |
 | Gemini data handling | Verify terms; paid tier for user data if needed; disclose |
-| LLM cost growth | Two-stage scoring; caching; per-user quotas |
+| LLM cost growth | Two-stage scoring; caching |
 | Free-tier hosting limits | Plan paid upgrade at beta exit |
 | Compromised extension token exposes user data | Device token creates sessions only; per-application 10-min tokens; refresh rotation with reuse detection |
 | Pakistan boards not covered | Out of v1; custom adapters later |
@@ -370,7 +369,7 @@ versus external share before expanding LinkedIn coverage.
 |---|---|---|
 | M0 | Repo scaffold: backend, web, extension, Docker Compose, CI | docker compose up runs; CI green |
 | M1 | Job model, Greenhouse and Lever ingestion, Gemini scoring | One command prints top matches from 10 companies |
-| M2 | Auth (allauth, MFA-ready), resume upload, parse via ResumeIQ, review screen | User signs up and sees parsed master resume |
+| M2 | Auth (allauth, MFA-ready), resume upload, in-process parse, review screen | User signs up and sees parsed master resume |
 | M3 | Inbox, approve or reject, preferences | Full review loop works in the web app |
 | M4 | Tailoring, claims check, PDF rendering | Approved job yields a verified PDF |
 | M5 | Apply page, tracker, reminders, answer bank, daily cap | Application prepared and tracked end to end |
@@ -388,7 +387,8 @@ versus external share before expanding LinkedIn coverage.
 5. [CONFIRM] PDF renderer: RenderCV or WeasyPrint, after a 1-day test.
 6. [CONFIRM] Hosting provider for the free beta.
 7. [VERIFY] Gemini API terms for free and paid tiers on user data.
-8. [VERIFY] ResumeIQ output shape and whether it maps to JSON Resume.
+8. [RESOLVED by ADR 0005] Resume parsing uses local extraction and
+   schema-constrained Gemini output instead of the ResumeIQ service.
 9. [VERIFY] Licenses of Resume-Matcher and ai-job-search before any code reuse.
 10. [VERIFY] django-oauth-toolkit license (BSD-2-Clause, confirm) and fit with allauth MFA.
 11. [VERIFY] Chrome Web Store review expectations for PKCE via launchWebAuthFlow and permission justifications.

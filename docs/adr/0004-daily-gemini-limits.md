@@ -1,7 +1,11 @@
 # ADR 0004: Daily Gemini limits and dismissed applications
 
-- Status: Decided
+- Status: Superseded
 - Date: 2026-11-30
+
+The platform's daily Gemini quotas and LinkedIn search/description budgets have
+been removed. The following quota details are retained as historical context;
+they no longer describe current behavior.
 
 ## Application status
 

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { useAuthModal } from "@/components/auth/AuthModalContext";
 import { BRAND_NAME } from "@/lib/brand";
 import { useAuthSession } from "@/components/auth/AuthSessionProvider";
 
@@ -48,9 +49,14 @@ function LinkGroup({ className, onNavigate }: LinkGroupProps) {
 function AuthActions({
   className,
   onNavigate,
+  onOpenAuth,
 }: {
   className: string;
   onNavigate: () => void;
+  onOpenAuth: (
+    mode: "login" | "signup",
+    trigger: HTMLElement,
+  ) => void;
 }) {
   const status = useAuthSession();
 
@@ -66,20 +72,20 @@ function AuthActions({
         </Link>
       ) : (
         <>
-          <Link
+          <button
             className="rolefindr-navbar__sign-in rolefindr-cta"
-            href="/login"
-            onClick={onNavigate}
+            onClick={(event) => onOpenAuth("login", event.currentTarget)}
+            type="button"
           >
             Sign in
-          </Link>
-          <Link
+          </button>
+          <button
             className="rolefindr-navbar__primary rolefindr-cta"
-            href="/signup"
-            onClick={onNavigate}
+            onClick={(event) => onOpenAuth("signup", event.currentTarget)}
+            type="button"
           >
             Get Started
-          </Link>
+          </button>
         </>
       )}
       {status === "unavailable" ? (
@@ -92,6 +98,7 @@ function AuthActions({
 }
 
 export default function Navbar() {
+  const { openAuth } = useAuthModal();
   const [menuOpen, setMenuOpen] = useState(false);
   const [scrollStage, setScrollStage] = useState<ScrollStage>(0);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
@@ -168,6 +175,7 @@ export default function Navbar() {
             <AuthActions
               className="rolefindr-navbar__desktop-actions"
               onNavigate={closeMenu}
+              onOpenAuth={openAuth}
             />
           </nav>
 
@@ -204,6 +212,7 @@ export default function Navbar() {
           <AuthActions
             className="rolefindr-navbar__mobile-actions"
             onNavigate={closeMenu}
+            onOpenAuth={openAuth}
           />
         </nav>
       </header>
