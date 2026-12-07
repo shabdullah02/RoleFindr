@@ -374,6 +374,18 @@ def _error_flag(error: Exception) -> str:
 def run_tailoring(application_id: int, *, client=None) -> TailoredResume:
     existing = TailoredResume.objects.filter(application_id=application_id).first()
     if existing:
+        status = (
+            Application.TailoringStatus.DONE
+            if isinstance(existing.claims_check, dict)
+            and existing.claims_check.get("passed") is True
+            else Application.TailoringStatus.FAILED
+        )
+        Application.objects.filter(
+            pk=application_id,
+            tailoring_status=Application.TailoringStatus.NONE,
+        ).update(
+            tailoring_status=status,
+        )
         return existing
 
     lock_key = f"tailoring:application:{application_id}"
@@ -381,6 +393,18 @@ def run_tailoring(application_id: int, *, client=None) -> TailoredResume:
     if not cache.add(lock_key, lock_token, timeout=TAILORING_LOCK_SECONDS):
         existing = TailoredResume.objects.filter(application_id=application_id).first()
         if existing:
+            status = (
+                Application.TailoringStatus.DONE
+                if isinstance(existing.claims_check, dict)
+                and existing.claims_check.get("passed") is True
+                else Application.TailoringStatus.FAILED
+            )
+            Application.objects.filter(
+                pk=application_id,
+                tailoring_status=Application.TailoringStatus.NONE,
+            ).update(
+                tailoring_status=status,
+            )
             return existing
         raise TailoringInProgress("tailoring is already in progress")
 
@@ -398,6 +422,8 @@ def run_tailoring(application_id: int, *, client=None) -> TailoredResume:
                 return existing
             if application.status != Application.Status.APPROVED:
                 raise TailoringError("application must be approved before tailoring")
+            application.tailoring_status = Application.TailoringStatus.RUNNING
+            application.save(update_fields=["tailoring_status"])
 
             master = MasterResume.objects.filter(
                 user=application.user,
@@ -440,6 +466,13 @@ def run_tailoring(application_id: int, *, client=None) -> TailoredResume:
                     "model": TAILOR_MODEL,
                 },
             )
+        Application.objects.filter(pk=application_id).update(
+            tailoring_status=(
+                Application.TailoringStatus.FAILED
+                if failure is not None
+                else Application.TailoringStatus.DONE
+            ),
+        )
     finally:
         if cache.get(lock_key) == lock_token:
             cache.delete(lock_key)

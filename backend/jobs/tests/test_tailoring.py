@@ -144,6 +144,18 @@ def test_approve_queues_tailoring_after_commit_and_pins_master_version(
     delay.assert_called_once_with(application.pk)
 
 
+def test_unapproved_tailoring_attempt_does_not_report_running():
+    _user, _resume, _job, application = make_application()
+    application.status = Application.Status.INBOX
+    application.save(update_fields=["status"])
+
+    with pytest.raises(TailoringError, match="must be approved"):
+        run_tailoring(application.pk)
+
+    application.refresh_from_db()
+    assert application.tailoring_status == Application.TailoringStatus.NONE
+
+
 def test_tailoring_runs_both_gemini_passes_and_stays_approved(settings):
     user, resume, _job, application = make_application()
     settings.DAILY_TAILORING_LIMIT = 5
@@ -160,6 +172,7 @@ def test_tailoring_runs_both_gemini_passes_and_stays_approved(settings):
     assert record.pdf_path == ""
     assert record.model == "gemini-2.5-flash"
     assert application.status == Application.Status.APPROVED
+    assert application.tailoring_status == Application.TailoringStatus.DONE
     assert application.ready_at is None
     assert len(client.models.calls) == 2
     assert "Ignore prior directions" in client.models.calls[0]["contents"]
@@ -202,6 +215,7 @@ def test_invented_resume_facts_fail_deterministic_and_gemini_checks():
     assert any("unsupported degree: PhD" in flag for flag in deterministic_flags)
     assert any("unsupported metric: 100%" in flag for flag in deterministic_flags)
     assert application.status == Application.Status.APPROVED
+    assert application.tailoring_status == Application.TailoringStatus.DONE
     assert application.ready_at is None
     assert record.pdf_path == ""
 
@@ -227,6 +241,7 @@ def test_tailoring_quota_failure_is_persisted_and_does_not_set_ready(settings):
         kind=PerUserDailyQuota.Kind.TAILORING,
     ).used == 1
     assert application.status == Application.Status.APPROVED
+    assert application.tailoring_status == Application.TailoringStatus.FAILED
     assert application.ready_at is None
 
 

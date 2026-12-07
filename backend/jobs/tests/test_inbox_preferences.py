@@ -89,6 +89,11 @@ def test_inbox_transition_records_event(user, job, path, new_status, timestamp_f
     assert response.status_code == 200
     application.refresh_from_db()
     assert application.status == new_status
+    assert application.tailoring_status == (
+        Application.TailoringStatus.RUNNING
+        if new_status == Application.Status.APPROVED
+        else Application.TailoringStatus.NONE
+    )
     if timestamp_field:
         assert getattr(application, timestamp_field) is not None
     event = ApplicationEvent.objects.get(application=application)

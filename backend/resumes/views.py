@@ -12,15 +12,17 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from resumes.models import MasterResume, ResumeUpload
-from resumes.parsers import normalize
+from resumes.parsers import MAX_FILE_BYTES, normalize
 from resumes.services import save_master
 from resumes.tasks import parse_resume_task
 
-MAX_BYTES = 5 * 1024 * 1024  # matches ResumeIQ's limit
+MAX_BYTES = MAX_FILE_BYTES
 
 
 def _valid_file(name: str, head: bytes) -> bool:
-    return (name.endswith(".pdf") and head.startswith(b"%PDF")) or (name.endswith(".docx") and head.startswith(b"PK"))
+    return (name.endswith(".pdf") and head.startswith(b"%PDF")) or (
+        name.endswith(".docx") and head.startswith(b"PK")
+    )
 
 
 class UploadView(APIView):
@@ -41,10 +43,13 @@ class UploadView(APIView):
         since = timezone.now() - timedelta(hours=1)
         with transaction.atomic():
             get_user_model().objects.select_for_update().get(pk=request.user.pk)
-            if ResumeUpload.objects.filter(
-                user=request.user,
-                created_at__gte=since,
-            ).count() >= settings.RESUME_MAX_UPLOADS_PER_HOUR:
+            if (
+                ResumeUpload.objects.filter(
+                    user=request.user,
+                    created_at__gte=since,
+                ).count()
+                >= settings.RESUME_MAX_UPLOADS_PER_HOUR
+            ):
                 return Response(
                     {"detail": "upload limit reached, try again later"},
                     status=429,
@@ -63,7 +68,9 @@ class UploadDetailView(APIView):
     permission_classes = [IsAuthenticated]  # noqa: RUF012
 
     def get(self, request, pk):
-        upload = ResumeUpload.objects.filter(pk=pk, user=request.user).first()  # owner check
+        upload = ResumeUpload.objects.filter(
+            pk=pk, user=request.user
+        ).first()  # owner check
         if not upload:
             return Response({"detail": "not found"}, status=404)
         body = {"id": upload.id, "status": upload.status, "error": upload.error}
@@ -81,12 +88,20 @@ class MasterView(APIView):
         m = MasterResume.objects.filter(user=request.user).order_by("-version").first()
         if not m:
             return Response({"detail": "no master resume yet"}, status=404)
-        return Response({"version": m.version, "json_resume": m.json_resume, "updated_at": m.updated_at})
+        return Response(
+            {
+                "version": m.version,
+                "json_resume": m.json_resume,
+                "updated_at": m.updated_at,
+            }
+        )
 
     def put(self, request):
         jr = request.data.get("json_resume")
         if not isinstance(jr, dict) or not isinstance(jr.get("basics"), dict):
-            return Response({"detail": "json_resume with a basics object is required"}, status=400)
+            return Response(
+                {"detail": "json_resume with a basics object is required"}, status=400
+            )
         source = ""
         upload_id = request.data.get("upload_id")
         if upload_id is not None:

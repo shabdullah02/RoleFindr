@@ -1,3 +1,6 @@
+from datetime import UTC, datetime, time, timedelta
+
+from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 from rest_framework import serializers
@@ -8,12 +11,20 @@ from rest_framework.response import Response
 from rest_framework.throttling import UserRateThrottle
 from rest_framework.views import APIView
 
-from jobs.models import Application, ApplicationEvent, Job, JobMatch, JobSearch, Profile
+from jobs.models import (
+    Application,
+    ApplicationEvent,
+    Job,
+    JobMatch,
+    JobSearch,
+    PerUserDailyQuota,
+    Profile,
+)
 from jobs.services.import_url import JobImportError, import_job_url
-from jobs.services.quota import QuotaExceeded
-from jobs.services.search import SearchRejected, start_search
+from jobs.services.quota import QuotaExceeded, limit_for
+from jobs.services.search import SearchRejected, searches_used_today, start_search
 from jobs.tasks import run_search_task, tailor_application_task
-from resumes.models import MasterResume
+from resumes.models import MasterResume, TailoredResume
 
 
 class SearchRequest(serializers.Serializer):
@@ -38,6 +49,21 @@ class SearchRequest(serializers.Serializer):
 class SearchCreateView(APIView):
     authentication_classes = [SessionAuthentication]  # noqa: RUF012
     permission_classes = [IsAuthenticated]  # noqa: RUF012
+
+    def get(self, request):
+        searches = JobSearch.objects.filter(
+            owner=request.user,
+        ).order_by("-created_at", "-pk")
+        return Response([
+            {
+                "id": search.id,
+                "status": search.status,
+                "error": search.error,
+                "created_at": search.created_at,
+                "result_count": len(search.result_job_ids or []),
+            }
+            for search in searches
+        ])
 
     def post(self, request):
         body = SearchRequest(data=request.data)
@@ -120,51 +146,58 @@ class InboxJobSerializer(serializers.ModelSerializer):
     class Meta:
         model = Job
         fields = (
-            "id",
             "title",
             "company_name",
             "location",
             "remote",
             "url",
             "apply_url",
-            "apply_method",
             "posted_at",
         )
 
 
 class InboxApplicationSerializer(serializers.ModelSerializer):
     job = InboxJobSerializer(read_only=True)
-    match = serializers.SerializerMethodField()
 
     class Meta:
         model = Application
-        fields = (
-            "id",
-            "status",
-            "resume_version",
-            "cover_letter",
-            "notes",
-            "created_at",
-            "approved_at",
-            "ready_at",
-            "applied_at",
-            "job",
-            "match",
-        )
+        fields = ("id", "status", "job")
 
-    def get_match(self, application):
+    def to_representation(self, application):
+        representation = super().to_representation(application)
         match = JobMatch.objects.filter(
             user=application.user,
             job=application.job,
-        ).order_by("-resume_version").first()
-        if match is None:
-            return None
-        return {
-            "llm_score": match.llm_score,
-            "matched_skills": match.matched_skills,
-            "gaps": match.gaps,
-            "rationale": match.rationale,
-        }
+        ).order_by("-resume_version", "-scored_at").first()
+        representation.update({
+            "score": match.llm_score if match else None,
+            "matched_skills": match.matched_skills if match else [],
+            "gaps": match.gaps if match else [],
+            "rationale": match.rationale if match else "",
+        })
+        return representation
+
+
+class ApplicationDetailSerializer(InboxApplicationSerializer):
+    tailoring_status = serializers.CharField(read_only=True)
+    claims_check_flags = serializers.SerializerMethodField()
+
+    class Meta(InboxApplicationSerializer.Meta):
+        fields = InboxApplicationSerializer.Meta.fields + (
+            "tailoring_status",
+            "claims_check_flags",
+        )
+
+    def get_claims_check_flags(self, application):
+        try:
+            tailored = application.tailored_resume
+        except TailoredResume.DoesNotExist:
+            return []
+        claims_check = tailored.claims_check
+        if not isinstance(claims_check, dict):
+            return []
+        flags = claims_check.get("flags", [])
+        return flags if isinstance(flags, list) else []
 
 
 class InboxView(APIView):
@@ -181,6 +214,48 @@ class InboxView(APIView):
         page = paginator.paginate_queryset(applications, request, view=self)
         serializer = InboxApplicationSerializer(page, many=True)
         return paginator.get_paginated_response(serializer.data)
+
+
+class ApplicationDetailView(APIView):
+    authentication_classes = [SessionAuthentication]  # noqa: RUF012
+    permission_classes = [IsAuthenticated]  # noqa: RUF012
+
+    def get(self, request, pk):
+        application = Application.objects.filter(
+            pk=pk,
+            user=request.user,
+        ).select_related("job").first()
+        if application is None:
+            return Response({"detail": "not found"}, status=404)
+        return Response(ApplicationDetailSerializer(application).data)
+
+
+class QuotaView(APIView):
+    authentication_classes = [SessionAuthentication]  # noqa: RUF012
+    permission_classes = [IsAuthenticated]  # noqa: RUF012
+
+    def get(self, request):
+        now = datetime.now(tz=UTC)
+        searches_limit = settings.JOB_SEARCH_MAX_PER_USER_PER_DAY
+        searches_remaining = max(
+            searches_limit - searches_used_today(request.user),
+            0,
+        )
+        today = now.date()
+        reset_at = datetime.combine(
+            today + timedelta(days=1),
+            time.min,
+            tzinfo=UTC,
+        )
+        return Response({
+            "remaining_searches": searches_remaining,
+            "limits": {
+                "searches": searches_limit,
+                "llm_scores": limit_for(PerUserDailyQuota.Kind.LLM_SCORE),
+                "tailorings": limit_for(PerUserDailyQuota.Kind.TAILORING),
+            },
+            "reset_at": reset_at.isoformat().replace("+00:00", "Z"),
+        })
 
 
 class ApplicationTransitionView(APIView):
@@ -206,6 +281,7 @@ class ApplicationTransitionView(APIView):
             application.status = self.target_status
             update_fields = ["status", "updated_at"]
             if self.target_status == Application.Status.APPROVED:
+                application.tailoring_status = Application.TailoringStatus.RUNNING
                 application.approved_at = timezone.now()
                 application.resume_version = (
                     MasterResume.objects.filter(user=request.user)
@@ -213,7 +289,11 @@ class ApplicationTransitionView(APIView):
                     .values_list("version", flat=True)
                     .first()
                 )
-                update_fields.extend(["approved_at", "resume_version"])
+                update_fields.extend([
+                    "approved_at",
+                    "resume_version",
+                    "tailoring_status",
+                ])
             application.save(update_fields=update_fields)
             ApplicationEvent.objects.create(
                 user=request.user,

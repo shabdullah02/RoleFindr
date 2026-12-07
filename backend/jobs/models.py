@@ -118,6 +118,12 @@ class Application(models.Model):
         FAILED = "failed"
         DISMISSED = "dismissed"
 
+    class TailoringStatus(models.TextChoices):
+        NONE = "none"
+        RUNNING = "running"
+        DONE = "done"
+        FAILED = "failed"
+
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
@@ -132,6 +138,11 @@ class Application(models.Model):
         max_length=32,
         choices=Status.choices,
         default=Status.INBOX,
+    )
+    tailoring_status = models.CharField(
+        max_length=8,
+        choices=TailoringStatus.choices,
+        default=TailoringStatus.NONE,
     )
     resume_version = models.PositiveIntegerField(null=True, blank=True)
     cover_letter = models.TextField(blank=True)
